@@ -1,0 +1,242 @@
+import { endDemoTool, hostOf, startDemoTool } from "./demos.js";
+import { demoInstructions, instructionsFor } from "./prompt.js";
+import { canText, maskNumber } from "./twilio.js";
+
+// Twilio answers these keywords itself (and blocks texts after STOP), so Mia stays quiet.
+const OPT_OUT = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE", "OPTOUT"]);
+const OPT_IN = new Set(["START", "UNSTOP"]);
+const HELP = new Set(["HELP", "INFO"]);
+// Ends a business demo by text. ("END" is a carrier opt-out word, so it can't be used.)
+const DONE = /^\s*done\s*[.!]*\s*$/i;
+
+const FALLBACK =
+  "Sorry, I'm having trouble replying right now. You can reach the Moowo team at hello@moowomedia.com.";
+const DEMO_FALLBACK = "Sorry, I'm having trouble replying right now. Text DONE to go back to Mia.";
+
+// Texts are plain: drop markdown the model might add and keep to about two SMS segments.
+export function toSms(text, max = 480) {
+  let clean = String(text ?? "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/^\s*(#+|[-*•]|\d+\.)\s+/gm, "")
+    .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (clean.length <= max) return clean;
+  clean = clean.slice(0, max);
+  const stop = Math.max(clean.lastIndexOf(". "), clean.lastIndexOf("? "), clean.lastIndexOf("! "));
+  return stop > max / 2 ? clean.slice(0, stop + 1) : `${clean.slice(0, max - 1).trimEnd()}…`;
+}
+
+// Setup and hand-back texts are written by the server, so links and names are always exact.
+export const demoTexts = {
+  working: (host) =>
+    host ? `Give me about 20 seconds while I look at ${host}…` : "Give me about 20 seconds while I set that up…",
+  ready: (brief) =>
+    `Your demo is ready: you're now texting ${brief.agentName}, ${brief.businessName}'s AI assistant. Text like a customer would. Text DONE when you're finished.`,
+  over: (bookingUrl) =>
+    `Thanks for trying the demo! It's Mia again. Want something like this for real? Book a 15-min call: ${bookingUrl}`,
+  failed(outcome, host, bookingUrl) {
+    if (outcome.code === "capacity") {
+      return `Our demo builder is fully booked right now. Book a 15-min call and the team can show you one: ${bookingUrl}`;
+    }
+    if (outcome.code === "limit") {
+      return `You've tried a few demos today already. Book a 15-min call and the team can show you more: ${bookingUrl}`;
+    }
+    if (outcome.code === "missing") return "Sure! Tell me what you sell, where you are and your hours, and I'll build a demo from that.";
+    if (outcome.thin) {
+      return `I couldn't read much on ${host ?? "that site"}. Text me what you sell, where you are and your hours, and I'll build the demo from that.`;
+    }
+    if (outcome.code === "invalid_url" || outcome.code === "blocked") {
+      return `${outcome.reason} Could you send the website address, like joescoffee.com?`;
+    }
+    if (outcome.code === "declined") return "Sorry, I can't build a demo for that website. Happy to answer anything else about Moowo.";
+    return `Sorry, something went wrong setting up the demo. Want to try again? Or book a 15-min call with the team: ${bookingUrl}`;
+  },
+};
+
+const parseArgs = (text) => {
+  try {
+    return JSON.parse(text || "{}");
+  } catch {
+    return {};
+  }
+};
+
+// One Responses API turn. Returns { text, calls: [{ name, args }] }.
+export function createTextModel(config, { fetchImpl = fetch } = {}) {
+  return async function reply({ instructions, turns, tools = [] }) {
+    const input = turns.map((turn) => ({
+      role: turn.role,
+      content: turn.channel === "call" ? `(call) ${turn.text}` : turn.text,
+    }));
+    const response = await fetchImpl("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config.openaiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: config.textModel,
+        instructions,
+        input,
+        ...(tools.length ? { tools, tool_choice: "auto", parallel_tool_calls: false } : {}),
+        reasoning: { effort: "low" },
+        max_output_tokens: 800,
+        store: false,
+      }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(`openai_${response.status}_${data?.error?.code ?? "error"}`);
+    const output = data.output ?? [];
+    return {
+      text: output
+        .filter((item) => item.type === "message")
+        .flatMap((item) => item.content ?? [])
+        .filter((part) => part.type === "output_text")
+        .map((part) => part.text)
+        .join("")
+        .trim(),
+      calls: output
+        .filter((item) => item.type === "function_call")
+        .map((item) => ({ name: item.name, args: parseArgs(item.arguments) })),
+    };
+  };
+}
+
+export function createSmsAgent({
+  config,
+  threads,
+  optedOut,
+  limiter,
+  budget = null, // site-wide cap on texts handled per day
+  reply,
+  sendSms,
+  demos = null, // createDemoService(): business demos by text
+  liveCalls = null, // Map of number → call in progress, so texts sent mid-call reach Mia there
+  log = console,
+  workingAfterMs = 1200,
+  timers = globalThis,
+}) {
+  const queues = new Map();
+  const bookingUrl = config.bookingUrl;
+
+  // Mia's own messages are remembered in the 24-hour thread; demo turns never are.
+  async function say(to, body) {
+    await sendSms({ to, body });
+    threads.add(to, "assistant", body, "text");
+  }
+
+  async function startDemo(from, args) {
+    const host = args.website ? hostOf(args.website) : null;
+    const pending = demos.start({ number: from, website: args.website, details: args.details, channel: "text" });
+    // Only say "give me 20 seconds" when there is real work (a reused demo or a refusal is instant).
+    let timer;
+    const quick = await Promise.race([
+      pending,
+      new Promise((resolve) => {
+        timer = timers.setTimeout(() => resolve(null), workingAfterMs);
+      }),
+    ]);
+    timers.clearTimeout(timer);
+    if (!quick) await say(from, demoTexts.working(host));
+    const outcome = await pending;
+    if (outcome.ok) {
+      await say(from, demoTexts.ready(outcome.demo.brief));
+      return "demo_started";
+    }
+    await say(from, demoTexts.failed(outcome, host, bookingUrl));
+    return `demo_${outcome.code}`;
+  }
+
+  async function endDemo(from) {
+    demos.store.end(from);
+    await say(from, demoTexts.over(bookingUrl));
+    return "demo_ended";
+  }
+
+  async function demoTurn(from, body, demo) {
+    if (DONE.test(body)) return endDemo(from);
+    demos.store.addTurn(from, "user", body);
+    let result;
+    try {
+      result = await reply({ instructions: demoInstructions(demo, "sms"), turns: demo.turns, tools: [endDemoTool] });
+    } catch (error) {
+      log.error?.(`[sms] demo reply failed for ${maskNumber(from)}: ${error.message}`);
+    }
+    if (result?.calls?.some((call) => call.name === "end_demo")) return endDemo(from);
+    const text = toSms(result?.text);
+    await sendSms({ to: from, body: text || DEMO_FALLBACK });
+    if (text) demos.store.addTurn(from, "assistant", text);
+    return "demo_replied";
+  }
+
+  async function respond(from, body) {
+    const demo = demos?.store.active(from);
+    if (demo) return demoTurn(from, body, demo);
+
+    threads.add(from, "user", body, "text");
+    let result;
+    try {
+      result = await reply({
+        instructions: instructionsFor("sms", [], { bookingUrl }),
+        turns: threads.get(from),
+        tools: demos ? [startDemoTool] : [],
+      });
+    } catch (error) {
+      log.error?.(`[sms] reply failed for ${maskNumber(from)}: ${error.message}`);
+    }
+    const call = result?.calls?.find((item) => item.name === "start_business_demo");
+    if (call && demos) return startDemo(from, call.args);
+    const text = toSms(result?.text);
+    if (text) await say(from, text);
+    else await sendSms({ to: from, body: FALLBACK });
+    return "replied";
+  }
+
+  return {
+    // Returns what happened, for logs and tests. Never throws.
+    async handleInbound({ from, body = "", numMedia = 0 }) {
+      const words = body.trim();
+      const keyword = words.toUpperCase();
+      if (OPT_OUT.has(keyword)) {
+        optedOut.add(from);
+        threads.clear(from);
+        demos?.store.delete(from);
+        return "opted_out";
+      }
+      if (OPT_IN.has(keyword)) {
+        optedOut.delete(from);
+        return "opted_in";
+      }
+      if (HELP.has(keyword)) return "help";
+      if (optedOut.has(from)) return "ignored_opted_out";
+      if (!canText(from, config.smsAllowedPrefixes)) return "ignored_country";
+      if (!limiter.take(from)) return "rate_limited";
+
+      const content = words || (Number(numMedia) > 0 ? "(sent a photo or file with no text)" : "");
+      if (!content) return "ignored_empty";
+
+      // Texting the number while on a call with Mia (say, to spell out a website): pass it to the call.
+      const onCall = liveCalls?.get(from);
+      if (onCall) {
+        onCall.deliverText(content.slice(0, 300));
+        return "forwarded_to_call";
+      }
+      if (budget && !budget.take("all")) {
+        log.warn?.(`[sms] daily reply limit reached; not answering ${maskNumber(from)}`);
+        return "daily_limit";
+      }
+
+      // One reply at a time per number, so quick double-texts stay in order.
+      const previous = queues.get(from) ?? Promise.resolve();
+      const settled = previous
+        .then(() => respond(from, content.slice(0, 1200)))
+        .catch((error) => {
+          log.error?.(`[sms] send failed to ${maskNumber(from)}: ${error.message}`);
+          return "send_failed";
+        });
+      queues.set(from, settled);
+      const result = await settled;
+      if (queues.get(from) === settled) queues.delete(from);
+      return result;
+    },
+  };
+}

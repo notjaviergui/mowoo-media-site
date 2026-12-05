@@ -799,6 +799,20 @@ button, a { touch-action: manipulation; }
 @keyframes mia-dot { 0%, 100% { transform: translateY(0); opacity: .4; } 40% { transform: translateY(-6px); opacity: 1; } }
 .agent-spark { display: inline-block; animation: mia-spin 6s linear infinite; }
 .scenario-buttons button { position: relative; overflow: hidden; }
+/* Call / text links under the main demo button, and the live voice conversation. */
+.agent-channels { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 26px; margin-top: 14px; font-size: 18px; }
+.agent-channels .text-link { color: var(--ink); }
+.agent-number { color: #c1c7b7; font-size: 16px; }
+.status-dot.is-live { background: var(--lime); box-shadow: 0 0 0 0 #c9ed9180; animation: mia-live-dot 1.6s ease-out infinite; }
+@keyframes mia-live-dot { 0% { box-shadow: 0 0 0 0 #c9ed9180; } 100% { box-shadow: 0 0 0 9px #c9ed9100; } }
+.live-conversation { display: flex; flex-direction: column; gap: 14px; max-height: 360px; overflow-y: auto; padding: 18px 4px 18px 0; scroll-behavior: smooth; overscroll-behavior: contain; }
+.live-conversation .chat-bubble { margin-top: 0; flex: 0 0 auto; }
+.live-conversation .chat-bubble.visitor { margin-left: auto; }
+.live-hint { margin: auto 0; color: #c1c7b7; font-size: 17px; text-align: center; }
+.live-error { margin: 6px 0 0; padding: 14px 16px; border: 1px solid #c9ed9155; border-radius: 10px; color: var(--ink); font-size: 16px; line-height: 1.5; }
+.live-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); }
+.live-footer .preview-caption { border-top: 0; margin: 0; }
+.live-footer .text-link { font-size: 15px; color: var(--lime); padding: 10px 0 0; }
 .scenario-timer { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: #191c16; opacity: .45; transform-origin: left; }
 @media (max-width: 760px) {
   .agent-section > .mia-orb { width: 90vw; right: -20vw; top: 40%; }
@@ -806,7 +820,8 @@ button, a { touch-action: manipulation; }
   .conversation { min-height: 260px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .agent-section > .mia-orb, .mia-voice-orb, .mia-voice-orb > span, .mia-voice-bars > span, .chat-typing > span, .agent-spark { animation: none !important; }
+  .agent-section > .mia-orb, .mia-voice-orb, .mia-voice-orb > span, .mia-voice-bars > span, .chat-typing > span, .agent-spark, .status-dot.is-live { animation: none !important; }
+  .live-conversation { scroll-behavior: auto; }
 }
 
 /* Our Work opener: oversized Syne wordmark, like the home hero. */

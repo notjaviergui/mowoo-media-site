@@ -10,19 +10,22 @@ const httpsUrl = (value) => {
 const number = (
   import.meta.env.VITE_AGENT_PHONE_NUMBER || "+17864630490"
 ).trim();
+const apiBase = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/$/, "");
 export const site = {
   email: "hello@moowomedia.com",
-  agentDemoUrl:
-    import.meta.env.VITE_AGENT_DEMO_ENABLED === "false"
-      ? null
-      : httpsUrl(
-          import.meta.env.VITE_AGENT_DEMO_URL ||
-            "https://elevenlabs.io/app/talk-to?agent_id=agent_2101m5dm3egyftgb8h56q4y13wrf",
-        ),
   bookingUrl: httpsUrl(import.meta.env.VITE_BOOKING_URL),
   formEndpoint: "https://formspree.io/f/xnnpllly", // Existing contact infrastructure.
   agentPhone: /^\+[1-9]\d{7,14}$/.test(number) ? number : null,
   voiceVerified: import.meta.env.VITE_AGENT_VOICE_VERIFIED !== "false",
   smsVerified: import.meta.env.VITE_AGENT_SMS_VERIFIED === "true",
-  apiBase: (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, ""),
+  apiBase,
+  // Newsletter signup also needs a verified Beehiiv key on that server, so it is opt-in.
+  newsletterEnabled: Boolean(apiBase) && import.meta.env.VITE_NEWSLETTER_ENABLED === "true",
+  // In-browser voice demo (GPT-Live over WebRTC) needs the agent server's public URL.
+  agentWebEnabled: Boolean(apiBase) && import.meta.env.VITE_AGENT_WEB_ENABLED !== "false",
+};
+
+export const formatPhone = (value) => {
+  const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(value || "");
+  return us ? `(${us[1]}) ${us[2]}-${us[3]}` : value;
 };
