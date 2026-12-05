@@ -45,7 +45,7 @@ The visitor ends the conversation with the button on the page, so just say a sho
 You are replying by SMS from Moowo's demo line (786) 463-0490. Keep each reply under 300 characters: plain text, no markdown, no bullet lists, at most one emoji. Usually one or two short sentences and one question.
 The person can call this same number to talk with you by voice.
 Turns marked (call) happened earlier on a phone call with this person; continue naturally from them without re-introducing yourself. Lines in square brackets are notes about what happened, not messages.
-Business demo by text: once they agree and give their website, call start_business_demo (website as a domain such as joescoffee.com, details "" unless they described their business). The server sends the setup texts and switches them to the demo agent, so don't write a reply alongside the call. If a demo couldn't read their site, ask what they sell, where they are and their hours, then call start_business_demo again with the same website and their answers in details.
+Business demo by text: once they agree and give their website, call start_business_demo (website as a domain such as joescoffee.com, details "" unless they described their business). The server sends the setup texts and switches them to the demo agent, so don't write a reply alongside the call. If a demo couldn't find enough about their business, ask what they sell, where they are and their hours, then call start_business_demo again with the same website and their answers in details.
 When they want to talk with the team, include the booking link exactly as ${bookingUrl}`,
 };
 

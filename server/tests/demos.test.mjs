@@ -111,22 +111,36 @@ test("private, metadata and malformed addresses are refused without crawling", a
   assert.equal(crawled.length, 0);
 });
 
-test("an unreadable site asks for details, then builds from what the owner said", async () => {
+test("an unreadable site goes to the brief maker with its domain, which searches or asks for details", async () => {
   const briefs = [];
+  let found = false;
   const { demos } = service({
     crawl: async () => {
       throw new CrawlError("http_403", "That website returned an error.");
     },
     makeBrief: async (input) => {
       briefs.push(input);
-      return { brief: sampleBrief() };
+      return found || input.details ? { brief: sampleBrief(), source: "search" } : { thin: true };
     },
   });
-  const first = await demos.start({ number, website: "joescoffee.com" });
-  assert.equal(first.thin, true);
+  const first = await demos.start({ number, website: "https://www.JoesCoffee.com/menu" });
+  assert.equal(first.thin, true, "nothing found: ask the person");
   const second = await demos.start({ number, website: "joescoffee.com", details: "Coffee shop in Miami, open 7 to 3" });
   assert.equal(second.ok, true);
-  assert.deepEqual(briefs, [{ crawl: null, details: "Coffee shop in Miami, open 7 to 3" }]);
+  assert.deepEqual(briefs, [
+    { crawl: null, details: "", website: "joescoffee.com" },
+    { crawl: null, details: "Coffee shop in Miami, open 7 to 3", website: "joescoffee.com" },
+  ]);
+  found = true;
+  const other = service({
+    crawl: async () => {
+      throw new CrawlError("timeout", "The website took too long to respond.");
+    },
+    makeBrief: async () => ({ brief: sampleBrief(), source: "search" }),
+  });
+  const searched = await other.demos.start({ number, website: "hims.com" });
+  assert.equal(searched.ok, true, "search found the business: no questions needed");
+  assert.equal(searched.demo.website, "hims.com");
   const blocked = await service({
     crawl: async () => {
       throw new CrawlError("blocked", "That address isn't a public website.");

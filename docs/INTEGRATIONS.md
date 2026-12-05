@@ -52,7 +52,7 @@ Mia, Moowo's demo sales agent, runs on the Express server in `server/` on OpenAI
 
 Rollback: set the number's Voice webhook back to ElevenLabs' URL (or re-import it there), and leave `VITE_API_BASE_URL` blank.
 
-Costs: GPT-Live is billed per minute of session ($0.05 active, $0.02 standby, per OpenAI's model page), plus delegated-model and SMS-reply tokens, Twilio voice minutes and SMS segments. Each browser session bills about 15 s at setup. Each business demo adds one moderation call and one brief (at most about 6k input tokens), and on calls a second GPT-Live session for up to 4 minutes.
+Costs: GPT-Live is billed per minute of session ($0.05 active, $0.02 standby, per OpenAI's model page), plus delegated-model and SMS-reply tokens, Twilio voice minutes and SMS segments. Each browser session bills about 15 s at setup. Each business demo adds one moderation call and one brief (at most about 6k input tokens; when a site blocks the crawler, a domain-limited web search instead, about 20k input tokens plus the search fee), and on calls a second GPT-Live session for up to 4 minutes.
 
 # Integration setup and honest launch states
 

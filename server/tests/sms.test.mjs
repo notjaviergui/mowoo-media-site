@@ -194,11 +194,11 @@ test("DONE (or the agent's end_demo) hands back to Mia with the booking link", a
   assert.match(second.bodies().at(-1), /cal\.com\/moowomedia\/15min$/);
 });
 
-test("an unreadable site gets one question back instead of a 'working on it' text", async () => {
+test("a business we can't find gets one question back instead of a 'working on it' text", async () => {
   const { sms, bodies, demos } = agent({ reply: demoReply(), makeBrief: async () => ({ thin: true }) });
   assert.equal(await sms.handleInbound({ from: caller, body: "joescoffee.com" }), "demo_thin");
   assert.deepEqual(bodies(), [
-    `Moowo Media: I couldn't read much on joescoffee.com. Text me what you sell, where you are and your hours, and I'll build the demo from that. ${OPT_OUT_FOOTER}`,
+    `Moowo Media: I couldn't find much about joescoffee.com online. Text me what you sell, where you are and your hours, and I'll build the demo from that. ${OPT_OUT_FOOTER}`,
   ]);
   assert.equal(demos.store.size, 0);
 });
