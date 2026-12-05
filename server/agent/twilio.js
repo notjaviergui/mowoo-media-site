@@ -2,6 +2,13 @@ import twilio from "twilio";
 
 const E164 = /^\+[1-9]\d{7,14}$/;
 
+// Carriers expect the first text after someone opts in to name the sender and say how to stop.
+export const OPT_OUT_FOOTER = "Msg & data rates may apply. Reply HELP for help, STOP to opt out.";
+export const firstText = (body) => {
+  const text = String(body).trim();
+  return `Moowo Media: ${text}${/[.!?…]$/.test(text) ? "" : "."} ${OPT_OUT_FOOTER}`;
+};
+
 export const maskNumber = (number) =>
   E164.test(number ?? "") ? `${number.slice(0, 2)}•••${number.slice(-4)}` : "unknown";
 
