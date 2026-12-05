@@ -44,6 +44,8 @@ export function loadConfig(env = process.env) {
     // "Try an agent for your business" demos.
     bookingUrl: env.BOOKING_URL || DEFAULT_BOOKING_URL,
     demoVoice: env.OPENAI_DEMO_VOICE || "cedar",
+    // Look the business up with web search (its own domain only) when its site can't be read.
+    demoWebSearch: env.DEMO_WEB_SEARCH !== "false",
     demoTtlMinutes: positiveInt(env.DEMO_TTL_MINUTES, 30),
     demoMaxCallSeconds: positiveInt(env.DEMO_MAX_CALL_SECONDS, 240),
     demosPerNumberPerDay: positiveInt(env.DEMOS_PER_NUMBER_PER_DAY, 3),

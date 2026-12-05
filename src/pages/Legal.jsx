@@ -88,7 +88,10 @@ export function Privacy() {
       <h2>Service providers</h2>
       <ul>
         <li>Twilio carries our calls and text messages.</li>
-        <li>OpenAI powers Mia’s voice and text replies and reads the websites you give us for demos.</li>
+        <li>
+          OpenAI powers Mia’s voice and text replies and reads the websites you give us for demos. If a site can’t be
+          read directly, OpenAI’s web search looks up that website’s public pages instead.
+        </li>
         <li>Formspree delivers our website forms, and Beehiiv sends our newsletter.</li>
         <li>Cal.com handles bookings if you schedule a call.</li>
         <li>GitHub hosts this website.</li>

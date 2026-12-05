@@ -44,7 +44,7 @@ export const demoTexts = {
     }
     if (outcome.code === "missing") return "Sure! Tell me what you sell, where you are and your hours, and I'll build a demo from that.";
     if (outcome.thin) {
-      return `I couldn't read much on ${host ?? "that site"}. Text me what you sell, where you are and your hours, and I'll build the demo from that.`;
+      return `I couldn't find much about ${host ?? "your business"} online. Text me what you sell, where you are and your hours, and I'll build the demo from that.`;
     }
     if (outcome.code === "invalid_url" || outcome.code === "blocked") {
       return `${outcome.reason} Could you send the website address, like joescoffee.com?`;

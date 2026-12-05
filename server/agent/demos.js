@@ -108,7 +108,7 @@ const friendly = {
   limit: "You've tried a few demos today already. Book a call and the team can show you more.",
   capacity: "The demo builder is fully booked right now. Book a call and the team can show you one.",
   declined: "I can't build a demo for that website, sorry.",
-  thin: "Their site doesn't have much text I can read.",
+  thin: "I couldn't find much about the business online.",
   missing: "I need their website, or a few details about the business, to build the demo.",
 };
 
@@ -165,13 +165,12 @@ export function createDemoService({
           } catch (error) {
             if (!(error instanceof CrawlError)) throw error;
             log.info?.(`[demo] crawl of ${requested} failed: ${error.code}`);
-            // Unreadable site: ask the person to describe the business instead (thin), unless the
-            // address itself is refused.
+            // A refused address never falls back. Any other unreadable site goes on without a crawl:
+            // the brief maker searches the domain, or the person describes the business (thin).
             if (NO_FALLBACK.has(error.code)) return { ok: false, code: error.code, reason: error.message };
-            if (!details) return { ok: false, code: error.code, thin: true, reason: error.message };
           }
         }
-        const result = await makeBrief({ crawl: crawled, details });
+        const result = await makeBrief({ crawl: crawled, details, website: requested });
         if (result.thin) return { ok: false, code: "thin", thin: true, reason: friendly.thin };
         if (result.declined) return { ok: false, code: "declined", reason: friendly.declined };
         const demo = store.put(number, {
@@ -180,7 +179,7 @@ export function createDemoService({
           brief: result.brief,
           channel,
         });
-        log.info?.(`[demo] ready for ${crawled?.host ?? "details"} in ${Date.now() - startedAt}ms`);
+        log.info?.(`[demo] ready for ${crawled?.host ?? requested ?? "details"} from ${result.source ?? "website"} in ${Date.now() - startedAt}ms`);
         return { ok: true, demo };
       } catch (error) {
         log.error?.(`[demo] failed: ${error.message}`);

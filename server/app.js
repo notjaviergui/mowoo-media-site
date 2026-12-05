@@ -53,7 +53,7 @@ export function createApp(config, overrides = {}) {
     createDemoService({
       config,
       store: demoStore,
-      makeBrief: overrides.makeBrief ?? createBriefMaker(config),
+      makeBrief: overrides.makeBrief ?? createBriefMaker(config, { log }),
       crawl: overrides.crawl,
       log,
     });
