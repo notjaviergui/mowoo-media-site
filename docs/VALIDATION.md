@@ -35,3 +35,42 @@ The landing growth plan uses a generated photographic sponge-and-buttercream cut
 Reviewed the landing page, services, portfolio, approach, demo request, newsletter, careers, and client support routes. Final refinements include eased mobile menu opening/closing, Escape focus return, outside-tap dismissal, closure on desktop resize, active navigation styling, instant route scroll reset, main-content focus after navigation, and clearer demo copy. The cake stage scales down on short screens.
 
 Validation: production build; six form transport tests; whitespace checks; browser checks for mobile menu navigation and Escape, closed-menu visibility, route scroll reset, service disclosures, scenario selection, required form validation, portfolio filtering, and narrow-screen horizontal overflow. Real calls were previously confirmed by the user. Formspree inbox delivery, public browser microphone flow, SMS, newsletter delivery, and backend provider credentials are not newly verified by this review.
+
+## Mia on GPT-Live: calls, texts and the browser demo
+
+Mia moved from ElevenLabs to OpenAI GPT-Live (`gpt-live-1.1`) on the agent server, which now handles calls and texts on the demo number and the in-browser voice demo. Checks:
+
+- Server: 33 tests (`cd server && npm test`). They cover the Twilio signature checks, the one-time media-stream token, μ-law audio relay, the `send_text` and `end_call` tools (caller-only, two per call, honest failure), hang-up after a mutual goodbye, silence and length limits, cross-channel memory, SMS opt-out keywords, the country allowlist, rate limits and in-order replies.
+- Site: 18 tests, including the new browser voice controller. Production build passes.
+- Live API, simulated phone call: Mia greeted, answered in about 1–2 s, texted the email on request (SMS stubbed), and hung up after goodbye. A text sent afterwards continued the conversation.
+- Live API, browser: WebRTC session brokered in about 0.5 s and connected, with the greeting shown live and the talking indicator following Mia's audio. End and restart work. A blocked microphone shows guidance. No console errors, and no horizontal overflow at 375 px.
+
+Not verified: real Twilio calls and texts. They need the deployment, A2P registration and webhook cut-over listed in INTEGRATIONS.md.
+
+## Business demo for callers and texters
+
+Mia can now offer, on calls and by text, to show how an agent would work for the person's own business. She reads their website, becomes a test agent for it, and then sends the cal.com booking link. Checks:
+
+- Server: 71 tests (`cd server && npm test`), 38 of them new:
+  - **Crawler:** URL normalization, private/metadata addresses refused (including via DNS answers and redirects), robots.txt, page ranking, extraction, and size and type limits.
+  - **Demo store and service:** 30-minute deletion, limits, reuse, the thin-site and unreadable-site fallback, and declined or failed briefs.
+  - **Texts:** the working/ready/DONE flow, demo turns kept out of Mia's memory, and texts sent during a call passed to the call.
+  - **Calls:** the voice switch into and out of the demo, "end demo" said in fragments, the agent's own hand-back, the 4-minute cap, the booking link texted once, demo turns never saved, and the demo ended when the caller hangs up.
+- Live API, simulated call to Katz's Delicatessen (texting stubbed):
+  - Offer, demo built in about 7 s, and the switch to the second voice.
+  - Answers grounded in the site, and "end demo" back to Mia.
+  - One booking text with the exact link.
+  - A probe confirmed Mia speaks first when she returns.
+- Live API, SMS: a pizza-shop demo from joespizzanyc.com; the example.com thin-site fallback to the owner's own description; and DONE with the booking link. Real DNS names resolving to private addresses were refused.
+- Site: the third scripted scenario is now "Demo your business"; checked in the browser. 18 site tests and the production build pass.
+
+Not verified: the same flows over real Twilio calls and texts. They wait on the deployment and the cut-over in INTEGRATIONS.md.
+
+## Abuse and spend limits
+
+Added:
+- **Calls:** per-number call limits (4 per hour, 10 per day), and a daily total of 100.
+- **Daily caps:** 300 text replies, 60 business demos and 150 browser sessions.
+- **Hidden caller IDs:** they share one limit, and get no demos and no memory. Previously every withheld caller shared one memory slot, so one anonymous caller's conversation could have been shown to Mia on the next anonymous call.
+
+Site-wide caps are checked before personal ones, so they never use up someone's own allowance. 77 server tests pass, 6 of them new (limits, hidden callers, daily caps for calls, texts, demos and the browser). The limits are in memory; the OpenAI project budget and Twilio usage triggers are the account-level backstop (INTEGRATIONS.md, cut-over step 8).

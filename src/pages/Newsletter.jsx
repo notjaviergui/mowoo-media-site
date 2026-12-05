@@ -66,7 +66,7 @@ export default function Newsletter() {
       </section>
       <section className="memo-subscribe section-shell">
         <h2>A little more Moowo.</h2>
-        {site.apiBase ? (
+        {site.newsletterEnabled ? (
           <form onSubmit={subscribe}>
             <label>
               Your email

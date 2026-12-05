@@ -1,64 +1,73 @@
-## Inbound telephone setup
+# Mia: voice and SMS agent (GPT-Live)
 
-The dedicated number **+1 (786) 463-0490** is provisioned in the upgraded Twilio account and imported into ElevenLabs as **Moowo inbound sales demo** (`phnum_8101m5dqbg5ze6y8d0j077kjre89`). It is assigned to **Moowo Media — Growth Demo**, following its published Main traffic split.
+Mia, Moowo's demo sales agent, runs on the Express server in `server/` on OpenAI's **GPT-Live** (`gpt-live-1.1`). This replaces the earlier ElevenLabs agent. One Twilio number, **+1 (786) 463-0490**, handles both calls and texts. The same server also powers the "Talk to Mia now" browser demo. `server/agents/README.md` covers channels, models and limits.
 
-Twilio's number inventory shows **Voice enabled** and an ElevenLabs US inbound voice webhook. The user explicitly approved the number rental and credential transfer to ElevenLabs. No provider credential was written into chat, source, documentation, screenshots, or the website. The configured secret remains in the provider integration. SMS import was deliberately disabled; A2P messaging registration is not complete.
+## How it works
 
-The caller confirmed that an external phone call reached the agent and that it answered and responded. The website voice button is now enabled; set `VITE_AGENT_VOICE_VERIFIED=false` and rebuild to hide it. After that test, the published voice was changed to Hope (female), with Mia as the conversational persona and a short AI disclosure. The new voice can be reviewed by calling the same number again. The number review listed $1.15 immediately and $1.15/month thereafter, with Twilio call usage and ElevenLabs usage additional.
+- **Calls:** Twilio posts to `/twilio/voice`. After signature verification, the reply is TwiML that streams the call audio over WebSocket to `/twilio/media`. Each stream carries a one-time token issued by that verified webhook. The server relays Twilio's 8 kHz μ-law audio, unchanged, to a GPT-Live session (`audio/pcmu`). GPT-Live is full-duplex, so callers can interrupt naturally. When Mia needs to act, she delegates to a backend model (`gpt-6-luna`) that calls tools on this server: `send_text` (texts the caller's own number), `send_booking_link`, `start_business_demo` and `end_call`.
+- **Texts:** Twilio posts inbound messages to `/twilio/sms`. After signature verification, the server acknowledges right away and replies through the Twilio REST API using `gpt-6.2-sol`.
+- **One conversation across channels:** calls and texts from the same number share a 24-hour in-memory history. Mia can text a caller the team email mid-call, and when they text back she knows what was said on the call.
+- **Business demo:** after explaining Moowo, Mia offers to show how an agent would work for the caller's own business. She reads their public website (Cheerio + `undici` fetch behind a network guard), builds a short factual brief, and hands them to a test agent that answers as that business: in a second voice on calls, or by text. Afterwards she sends the booking link, https://cal.com/moowomedia/15min. The brief and demo conversation stay in server memory only and are deleted after 30 minutes. Details, limits and the crawler's identity are in `server/agents/README.md`.
+- **Browser demo:** the site posts its WebRTC offer to `/api/agent/call`. The server creates the GPT-Live session with its own key and prompt and returns the answer. Audio flows directly between the browser and OpenAI, so no key or prompt ships in the site bundle.
 
-# Current setup status
+## What was verified (December 2026)
 
-A dedicated ElevenLabs agent has now been created and published: **Moowo Media — Growth Demo**, ID `agent_2101m5dm3egyftgb8h56q4y13wrf`.
+- The OpenAI key is stored only in `server/.env` (Git-ignored, mode 600) and works. The account has `gpt-live-1.1`.
+- A simulated Twilio call, run against the real server code and GPT-Live, passed with spoken (synthesized) caller audio:
+  - Mia greeted with the scripted line and answered in about 1–2 s.
+  - She called `send_text` when asked for the team email and confirmed it only after success. Texting was stubbed, so no real SMS was sent.
+  - She hung up on her own after a mutual goodbye.
+  - A text sent after the call continued the conversation.
+- The browser demo was checked in the local preview against the real API. The session was brokered in about 0.5 s, connected over WebRTC, and showed Mia's greeting live. The "talking" indicator followed her real audio. A blocked microphone shows a clear message.
+- Unsigned or tampered Twilio webhooks are rejected (403), and so are browser-demo requests from other origins.
+- **Business demo, live against the real API (texting stubbed):**
+  - **Call:** Mia offered after learning the business. The caller spelled katzsdelicatessen.com, and the demo was ready in about 7 s while Mia kept talking. The call switched to the `cedar` voice ("Thanks for calling Katz's Delicatessen, this is Sam…"). Sam correctly said Saturday is open 24 hours and that they ship nationwide, without promising a real order. "End demo" brought Mia back to ask what they thought, and she texted the exact cal.com link once.
+  - **Text:** joespizzanyc.com gave a demo in about 5 s with the right Carmine St address. A site with almost no text (example.com) led Mia to ask for details, and the demo was built from the owner's description. DONE returned the booking link.
+  - **Network guard:** `localtest.me` and `169.254.169.254.nip.io`, which resolve to private addresses, and the metadata URL were refused.
+- `npm test` in `server/` runs 77 tests and the site's `npm test` runs 18. They cover Twilio signature checks, the call bridge, tools, hang-up, memory, SMS opt-out, rate limits, the crawler's network guard and extraction, demo expiry and limits, the call's voice switch, the SMS demo flow, per-number and daily limits, hidden caller IDs, and the browser controller.
 
-- [Agent console](https://elevenlabs.io/app/agents/agents/agent_2101m5dm3egyftgb8h56q4y13wrf/agent)
-- [Public demo](https://elevenlabs.io/app/talk-to?agent_id=agent_2101m5dm3egyftgb8h56q4y13wrf)
-- The local site now links to that hosted demo (set `VITE_AGENT_DEMO_ENABLED=false` and rebuild to hide it), with clear third-party and sample-data copy. The scripted on-page example stays labeled separately.
-- Account-preview text tests answered a fictional content inquiry and correctly declined unsupported booking, CRM writes, and invented pricing. Replies were subsequently limited to short conversational responses.
-- The public talk-to page loads and presents voice and text modes. Starting a public conversation requires the visitor to accept ElevenLabs' recording/storage terms themselves. No terms were accepted on the account owner's behalf. The public browser audio flow has not been end-to-end tested here. Inbound telephone voice was separately verified by the caller; SMS remains disabled.
-- Widget settings are published with black/lime colors, a demo label, and a clear sample-data description. The site uses a hosted link instead of loading a third-party script on every visit.
-- The Twilio number is now provisioned and assigned as documented above. Inbound voice was confirmed by the caller and its website call button is enabled. SMS remains disabled.
-- The exact system prompt is saved in `server/agents/moowo-demo-prompt.md`. It has no booking, email, CRM-write, or live-transfer tools attached and makes that boundary explicit.
+**Not yet verified:** real calls and texts through Twilio. The server isn't deployed and the number still points at ElevenLabs, so the cut-over below is still to do.
 
-The configuration and remaining launch checks follow.
+## Cut-over checklist
+
+1. **Deploy `server/`** to a Node 20+ host that supports WebSockets (for example Render, Railway or Fly.io; GitHub Pages can't run it). Start command: `npm start`. Set the variables from `server/.env.example` as host secrets: `OPENAI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `PUBLIC_BASE_URL` set to the exact public HTTPS URL. Check `GET /healthz`.
+2. **SMS registration (US):** texts from a US 10DLC number to US phones need an approved A2P 10DLC brand and campaign in Twilio. Add the number to the campaign's Messaging Service and set `TWILIO_MESSAGING_SERVICE_SID`. Until then, inbound texts arrive but Mia's replies are blocked by carriers. Calls are unaffected.
+3. **Point the number at the server** (Twilio Console → Phone Numbers → +1 786 463 0490):
+   - Voice: "A call comes in" → Webhook `https://<server>/twilio/voice`, HTTP POST.
+   - Messaging: "A message comes in" → Webhook `https://<server>/twilio/sms`, HTTP POST. If the number belongs to a Messaging Service, set that service's incoming-message webhook to this URL instead.
+4. **Test from an outside phone:** an inquiry, an interruption mid-sentence, asking for a text (it should arrive), saying goodbye (Mia hangs up), then texting the number (the reply should remember the call). Then STOP and START. Then try the business demo on a call (give a real small-business website, ask a question, say "end demo", check the booking text arrives) and by text (send a website, ask a question, text DONE).
+5. **Turn on the site channels** (GitHub → Settings → Secrets and variables → Actions → Variables): `VITE_API_BASE_URL` = the server URL turns on "Talk to Mia now". `VITE_AGENT_SMS_VERIFIED=true` shows "Text Mia" once step 4's texts work. Re-run the Pages workflow.
+6. **Retire ElevenLabs:** delete the imported phone number (`phnum_8101m5dqbg5ze6y8d0j077kjre89`) in ElevenLabs so its integration can't reclaim the Twilio webhook. Then archive the agent (`agent_2101m5dm3egyftgb8h56q4y13wrf`) and remove the Twilio credentials stored there.
+7. **Rotate the OpenAI key** that was pasted into chat once the host has it. Then update `server/.env` and the host secret.
+8. **Set account-level spend limits** as the backstop if the server's own limits are ever bypassed: a monthly budget on the OpenAI project (Settings → Limits) and usage triggers or alerts in Twilio (Console → Monitor → Usage triggers).
+
+Rollback: set the number's Voice webhook back to ElevenLabs' URL (or re-import it there), and leave `VITE_API_BASE_URL` blank.
+
+Costs: GPT-Live is billed per minute of session ($0.05 active, $0.02 standby, per OpenAI's model page), plus delegated-model and SMS-reply tokens, Twilio voice minutes and SMS segments. Each browser session bills about 15 s at setup. Each business demo adds one moderation call and one brief (at most about 6k input tokens), and on calls a second GPT-Live session for up to 4 minutes.
 
 # Integration setup and honest launch states
 
-The default build exposes the caller-verified telephone number and hosted browser demo. SMS, automated trend research, newsletter subscription, and client authentication are not presented as live integrations. `.env.example` lists public frontend settings only. `.env` and server credentials are ignored by Git. Vite settings are compiled at build time: changing them requires rebuilding the static site.
+The default build shows the call link for the demo number. The browser voice demo appears once `VITE_API_BASE_URL` points at the deployed server, and the text link once `VITE_AGENT_SMS_VERIFIED=true`. Automated trend research, newsletter subscription, and client authentication are not presented as live integrations. `.env.example` lists public frontend settings only. `.env` and server credentials are ignored by Git. Vite settings are compiled at build time: changing them requires rebuilding the static site.
 
 ## Demo requests and scheduling
 
 The new request page reuses the repository's Formspree endpoint. Confirm ownership of `https://formspree.io/f/xnnpllly`, accepted origins, spam filtering, and inbox delivery in the existing Formspree account. Submit a controlled test with the owner's authorization before launch. HTTP failures and timeouts show a retry/email alternative, and success copy explicitly says the time still needs confirmation.
 
-For direct scheduling, set `VITE_BOOKING_URL` to your HTTPS booking page and rebuild. Without it, the site offers a request form, not fictitious calendar availability.
+For direct scheduling, set `VITE_BOOKING_URL` to your HTTPS booking page and rebuild. Without it, the site offers a request form, not fictitious calendar availability. Mia already sends https://cal.com/moowomedia/15min (`BOOKING_URL` on the server), so setting `VITE_BOOKING_URL` to the same link keeps the site and Mia consistent.
 
-## Dedicated voice and SMS demo: simplest supported path
+## Abuse and spend limits
 
-Use ElevenLabs' native Twilio integration; a custom voice-streaming backend is unnecessary for this demo.
+The server caps use per caller and per day. The details are in `server/agents/README.md`, and every value is a setting in `server/.env.example`:
+- **Calls:** 4 per number per hour, 10 per day, 100 answered per day in total, 5 at a time, 10 minutes each.
+- **Browser sessions:** 150 per day.
+- **Texts:** 300 answered per day.
+- **Business demos:** 60 per day.
 
-Provider configuration checklist (voice has been configured as recorded above; SMS and downstream handoffs remain incomplete):
+Hidden caller IDs share one per-number limit and get no memory, texts or demos. At the default caps, the most GPT-Live time in a day is roughly 1,000 call minutes plus 750 browser minutes, before token costs. The limits live in server memory, so a restart resets them and several server instances wouldn't share them. The OpenAI and Twilio account limits in step 8 of the cut-over are the real backstop.
 
-- A dedicated purchased Twilio number provisioned for inbound voice and SMS. The old contact phone in the chatbot is not treated as an agent line.
-- Twilio Account SID and Auth Token, or supported restricted API-key SID/secret, entered in the provider console only.
-- An ElevenLabs account, configured agent, approved knowledge base, and agent assignment for the number. The public agent ID is used in the hosted demo URL; credentials belong only in the provider console.
-- Channel activation and messaging registration requirements applicable to your number/account; confirm these with Twilio before public testing.
-- A tested handoff destination and clear agent boundaries. Avoid collecting sensitive details in a public demo.
+## Twilio webhook security
 
-Steps:
-
-1. Create a Moowo demonstration agent with approved service information and an introduction that discloses it is an AI demo. Use sample lead data. Do not claim to confirm bookings unless its scheduling tool actually does so.
-2. In ElevenAgents → Phone Numbers, import the dedicated Twilio number with its credentials and assign the agent. Verify the account has inbound capability; a verified outbound caller ID is insufficient.
-3. Enable SMS following the provider guide; previously imported numbers may need re-importing. Assign the inbound message agent.
-4. Test from an external phone: inquiry, interruption, unknown answer, lead qualification, handoff, failed handoff, call end, and SMS reply. Review provider history. Test each channel independently.
-5. Set `VITE_AGENT_PHONE_NUMBER` in E.164 format (for example `+1…`) and set `VITE_AGENT_VOICE_VERIFIED=true` and/or `VITE_AGENT_SMS_VERIFIED=true` only for channels that passed testing. Rebuild. The UI independently enables `tel:` and `sms:` links. Missing or invalid numbers keep both hidden.
-6. Confirm actual calls and messages on the deployed site. Turn the relevant flag off and rebuild if a channel becomes unavailable.
-
-The flags record operator verification; they are not a provider health check. No API keys are shipped in the browser. The website itself does not make calls, send messages, capture lead data from calls, or create provider resources. Those behaviors live in the configured agent and its tools.
-
-Official guides checked for this implementation:
-
-- [Twilio native integration](https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/native-integration/)
-- [SMS conversations](https://elevenlabs.io/docs/eleven-agents/phone-numbers/twilio-integration/sms-conversations)
-- [Twilio webhook security](https://www.twilio.com/docs/usage/webhooks/webhooks-security) — use the official SDK signature validator if you later add custom inbound endpoints. Do not add an unvalidated public webhook to the existing server.
+Every Twilio route (`/twilio/voice`, `/twilio/sms`) is checked with the official Twilio SDK signature validator against `PUBLIC_BASE_URL`. Unsigned requests get 403. The media-stream WebSocket only accepts streams carrying a one-time, 30-second token issued by the signed voice webhook. Without that token nobody can open a stream, spend OpenAI minutes or choose who gets texted. `send_text` can only text the number that called.
 
 ## Apify and trend-informed content
 
@@ -72,8 +81,6 @@ For a hypothetical Fit for Life Clinical brief, research audience questions and 
 
 ## Existing Express server
 
-The backend remains separate from GitHub Pages. OpenAI chat and Beehiiv subscription routes are preserved; neither has verified credentials in this checkout. Missing keys now return 503 without calling a provider. Secret and subscriber-email logging has been removed.
+The backend is still separate from GitHub Pages. It now also hosts Mia (above). The Beehiiv subscription route is unchanged, except that it no longer depends on `node-fetch`. Signup on the site now has its own flag, `VITE_NEWSLETTER_ENABLED`, so setting `VITE_API_BASE_URL` for the voice demo doesn't expose an unverified newsletter form. The old `/chat` route was removed. It forwarded any browser-supplied messages to OpenAI with no limits, so with a real key set it would have been an open relay. The unused `AIChatBox` component that targeted it is not mounted. CORS is limited to `ALLOWED_ORIGINS`.
 
-Do not enable `VITE_API_BASE_URL` until the HTTPS server, allowed origins, provider credentials, provider API contract, abuse limits, and actual subscription delivery have been checked. The existing Beehiiv v1 route and publication ID need account verification before use. A static GitHub Pages deployment cannot run Express.
-
-The previous chat widget is not mounted because it targets localhost, accepts a browser-supplied system prompt, and lacks reliable error handling. Reintroducing a public live chat should use a server-owned prompt, validated input, timeouts, and abuse controls. The scripted demo requires no provider access and remains explicitly labeled.
+The existing Beehiiv v1 route and publication ID still need account verification before newsletter signup is enabled.

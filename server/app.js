@@ -1,0 +1,191 @@
+import express from "express";
+import cors from "cors";
+import { createBriefMaker } from "./agent/brief.js";
+import { mediaStreamUrl, originAllowed, twilioReady } from "./agent/config.js";
+import { createDemoService, createDemoStore } from "./agent/demos.js";
+import { createRateLimiter, createSlots, takeAll } from "./agent/limits.js";
+import { createThreadStore } from "./agent/memory.js";
+import { bridgeCall, createCallRegistry } from "./agent/phone.js";
+import { createSmsAgent, createTextModel } from "./agent/sms.js";
+import {
+  createSmsSender,
+  emptyMessagingTwiml,
+  isHiddenCaller,
+  limitedTwiml,
+  maskNumber,
+  requireTwilioSignature,
+  streamTwiml,
+  unavailableTwiml,
+} from "./agent/twilio.js";
+import { createWebCallHandler } from "./agent/web.js";
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+// Builds the HTTP app plus the Twilio media-stream handler. Collaborators can be swapped in tests.
+export function createApp(config, overrides = {}) {
+  const log = overrides.log ?? console;
+  const threads = overrides.threads ?? createThreadStore();
+  const optedOut = overrides.optedOut ?? new Set();
+  const registry = overrides.registry ?? createCallRegistry();
+  const phoneSlots = overrides.phoneSlots ?? createSlots(config.maxConcurrentCalls);
+  const sendSms = overrides.sendSms ?? createSmsSender(config, { log });
+  const liveCalls = overrides.liveCalls ?? new Map(); // number → call in progress
+  const callLimits = overrides.callLimits ?? {
+    perHour: createRateLimiter({ limit: config.callsPerNumberPerHour, windowMs: HOUR }),
+    perDay: createRateLimiter({ limit: config.callsPerNumberPerDay, windowMs: DAY }),
+    total: createRateLimiter({ limit: config.callsPerDay, windowMs: DAY }),
+  };
+
+  // "Try an agent for your business": in memory only, deleted after DEMO_TTL_MINUTES (30).
+  const demoStore =
+    overrides.demoStore ??
+    createDemoStore({
+      ttlMs: config.demoTtlMinutes * 60_000,
+      onExpire(number, demo) {
+        if (demo.active && number.startsWith("+")) {
+          threads.add(number, "assistant", "[The 30-minute business demo ended and its details were deleted.]", "text");
+        }
+      },
+    });
+  const demos =
+    overrides.demos ??
+    createDemoService({
+      config,
+      store: demoStore,
+      makeBrief: overrides.makeBrief ?? createBriefMaker(config),
+      crawl: overrides.crawl,
+      log,
+    });
+
+  const sms =
+    overrides.sms ??
+    createSmsAgent({
+      config,
+      threads,
+      optedOut,
+      limiter: createRateLimiter({ limit: config.smsPerNumberPerHour, windowMs: HOUR }),
+      budget: createRateLimiter({ limit: config.smsRepliesPerDay, windowMs: DAY }),
+      reply: overrides.reply ?? createTextModel(config),
+      sendSms,
+      demos,
+      liveCalls,
+      log,
+    });
+
+  const app = express();
+  app.disable("x-powered-by");
+  app.set("trust proxy", config.trustProxy);
+
+  app.get("/healthz", (req, res) => {
+    res.json({
+      ok: true,
+      voiceModel: config.voiceModel,
+      openai: Boolean(config.openaiKey),
+      twilio: twilioReady(config),
+      publicBaseUrl: Boolean(config.publicBaseUrl),
+    });
+  });
+
+  app.use(
+    "/api",
+    cors({
+      origin: (origin, done) => done(null, originAllowed(config, origin)),
+      exposedHeaders: ["X-Mia-Max-Seconds"],
+    }),
+  );
+
+  app.post("/api/subscribe", express.json({ limit: "4kb" }), async (req, res) => {
+    if (!process.env.BEEHIIV_API_KEY) return res.status(503).json({ error: "Subscriptions are not configured." });
+    const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+    if (!email) return res.status(400).json({ error: "Email is required." });
+    try {
+      const response = await fetch("https://api.beehiiv.com/v1/subscribers", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${process.env.BEEHIIV_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          publication_id: "a0080e05-7f0d-452d-a9b0-98f3d5b8adc3",
+          reactivate_existing: true,
+          send_welcome_email: true,
+          utm_source: "moowo_site",
+        }),
+      });
+      const body = await response.text();
+      let json;
+      try {
+        json = JSON.parse(body);
+      } catch {}
+      if (!response.ok) return res.status(response.status).json({ error: json || body });
+      res.status(200).json({ message: "Successfully subscribed!" });
+    } catch (error) {
+      log.error?.("Subscribe error:", error.message);
+      res.status(500).json({ error: "Internal Server Error" });
+    }
+  });
+
+  app.post(
+    "/api/agent/call",
+    express.text({ type: "application/sdp", limit: "32kb" }),
+    overrides.startWebCall ??
+      createWebCallHandler({
+        config,
+        limiter: createRateLimiter({ limit: config.webSessionsPerIpPerHour, windowMs: HOUR }),
+        budget: createRateLimiter({ limit: config.webSessionsPerHour, windowMs: HOUR }),
+        daily: createRateLimiter({ limit: config.webSessionsPerDay, windowMs: DAY }),
+        log,
+      }),
+  );
+
+  const twilioForm = express.urlencoded({ extended: false, limit: "16kb" });
+  const signed = requireTwilioSignature(config, overrides.twilioValidation);
+
+  // Incoming call: hand Twilio a stream URL plus a one-time token for this call.
+  app.post("/twilio/voice", twilioForm, signed, (req, res) => {
+    res.type("text/xml");
+    if (!config.openaiKey || phoneSlots.used >= config.maxConcurrentCalls) {
+      return res.send(unavailableTwiml());
+    }
+    // Per-number limits (all hidden caller IDs count as one number), then the daily total.
+    const caller = isHiddenCaller(req.body.From) ? "hidden" : req.body.From;
+    if (!callLimits.total.has("all")) {
+      log.warn?.(`[call] daily call limit reached; turned away ${maskNumber(req.body.From)}`);
+      return res.send(unavailableTwiml());
+    }
+    if (!takeAll([[callLimits.perHour, caller], [callLimits.perDay, caller]])) {
+      log.warn?.(`[call] ${maskNumber(req.body.From)} is over the per-number call limit`);
+      return res.send(limitedTwiml());
+    }
+    callLimits.total.take("all");
+    const token = registry.register({ from: req.body.From, to: req.body.To, callSid: req.body.CallSid });
+    log.info?.(`[call] incoming from ${maskNumber(req.body.From)}`);
+    res.send(streamTwiml({ url: mediaStreamUrl(config), token }));
+  });
+
+  // Incoming text: acknowledge Twilio at once, then reply through the REST API.
+  app.post("/twilio/sms", twilioForm, signed, (req, res) => {
+    res.type("text/xml").send(emptyMessagingTwiml());
+    const { From: from, Body: body, NumMedia: numMedia } = req.body;
+    sms
+      .handleInbound({ from, body, numMedia })
+      .then((result) => log.info?.(`[sms] ${maskNumber(from)}: ${result}`))
+      .catch((error) => log.error?.(`[sms] ${error.message}`));
+  });
+
+  const handleMediaStream = (socket) =>
+    bridgeCall({
+      twilio: socket,
+      config,
+      registry,
+      slots: phoneSlots,
+      threads,
+      optedOut,
+      sendSms,
+      demos,
+      liveCalls,
+      connect: overrides.connectRealtime,
+      log,
+    });
+
+  return { app, handleMediaStream, threads, optedOut, registry, demos, liveCalls };
+}
