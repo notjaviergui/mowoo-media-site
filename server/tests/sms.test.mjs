@@ -4,7 +4,7 @@ import { createSmsAgent, toSms } from "../agent/sms.js";
 import { createThreadStore } from "../agent/memory.js";
 import { createRateLimiter } from "../agent/limits.js";
 import { createDemoService, createDemoStore, hostOf } from "../agent/demos.js";
-import { canText, maskNumber } from "../agent/twilio.js";
+import { OPT_OUT_FOOTER, canText, maskNumber } from "../agent/twilio.js";
 import { quietLog, sampleBrief, sampleCrawl, testConfig } from "./helpers.mjs";
 
 const caller = "+13055550123";
@@ -58,7 +58,7 @@ test("an inbound text gets a reply and both sides are remembered", async () => {
     },
   });
   assert.equal(await sms.handleInbound({ from: caller, body: "Do you make TikToks?" }), "replied");
-  assert.deepEqual(sent, [{ to: caller, body: "We do! Which platform matters most to you?" }]);
+  assert.deepEqual(sent, [{ to: caller, body: `Moowo Media: We do! Which platform matters most to you? ${OPT_OUT_FOOTER}` }]);
   assert.equal(seen[0].turns.at(-1).text, "Do you make TikToks?");
   assert.match(seen[0].instructions, /# Channel: text messages/);
   assert.deepEqual(seen[0].tools.map((tool) => tool.name), ["start_business_demo"]);
@@ -66,6 +66,14 @@ test("an inbound text gets a reply and both sides are remembered", async () => {
     threads.get(caller).map((turn) => `${turn.role}:${turn.channel}`),
     ["user:text", "assistant:text"],
   );
+});
+
+test("only the first text in a conversation carries the opt-out footer", async () => {
+  const { sms, bodies } = agent();
+  await sms.handleInbound({ from: caller, body: "hi" });
+  await sms.handleInbound({ from: caller, body: "what do you do?" });
+  assert.match(bodies()[0], /^Moowo Media: .* Reply HELP for help, STOP to opt out\.$/);
+  assert.equal(bodies()[1], "Sure, what kind of content?");
 });
 
 test("a model failure still answers with the team email", async () => {
@@ -190,7 +198,7 @@ test("an unreadable site gets one question back instead of a 'working on it' tex
   const { sms, bodies, demos } = agent({ reply: demoReply(), makeBrief: async () => ({ thin: true }) });
   assert.equal(await sms.handleInbound({ from: caller, body: "joescoffee.com" }), "demo_thin");
   assert.deepEqual(bodies(), [
-    "I couldn't read much on joescoffee.com. Text me what you sell, where you are and your hours, and I'll build the demo from that.",
+    `Moowo Media: I couldn't read much on joescoffee.com. Text me what you sell, where you are and your hours, and I'll build the demo from that. ${OPT_OUT_FOOTER}`,
   ]);
   assert.equal(demos.store.size, 0);
 });

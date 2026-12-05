@@ -32,6 +32,9 @@ export default function Layout({ children }) {
       "/pages/newsletter": "The Moowo Memo",
       "/pages/join-us": "Create with us",
       "/pages/clients-portal": "Client support",
+      "/privacy": "Privacy policy",
+      "/terms": "SMS terms",
+      "/sms-consent": "SMS consent",
     };
     document.title = `${titles[pathname] || "Performance content & automation"} | Moowo Media`;
   }, [pathname, hash]);

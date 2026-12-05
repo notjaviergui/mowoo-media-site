@@ -11,7 +11,7 @@ import {
   postDemoInput,
 } from "./prompt.js";
 import { toSms } from "./sms.js";
-import { canText, isHiddenCaller, maskNumber } from "./twilio.js";
+import { canText, firstText, isHiddenCaller, maskNumber } from "./twilio.js";
 
 const OPEN = 1;
 const MAX_TEXTS_PER_CALL = 2;
@@ -363,8 +363,11 @@ export function bridgeCall({
     return null;
   }
 
-  async function text(body) {
+  let textedThisCall = false;
+  async function text(message) {
+    const body = textedThisCall ? message : firstText(message); // First one names us and says how to stop.
     await sendSms({ to: call.from, body });
+    textedThisCall = true;
     transcript.push({ role: "assistant", text: `[texted] ${body}`, channel: "text", startMs: -1, segment: null });
     return { ok: true, sent_to: "the number they are calling from", message: body };
   }

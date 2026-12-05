@@ -1,6 +1,6 @@
 import { endDemoTool, hostOf, startDemoTool } from "./demos.js";
 import { demoInstructions, instructionsFor } from "./prompt.js";
-import { canText, maskNumber } from "./twilio.js";
+import { canText, firstText, maskNumber } from "./twilio.js";
 
 // Twilio answers these keywords itself (and blocks texts after STOP), so Mia stays quiet.
 const OPT_OUT = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE", "OPTOUT"]);
@@ -118,8 +118,11 @@ export function createSmsAgent({
   const queues = new Map();
   const bookingUrl = config.bookingUrl;
 
-  // Mia's own messages are remembered in the 24-hour thread; demo turns never are.
-  async function say(to, body) {
+  // Mia's own messages are remembered in the 24-hour thread; demo turns never are. The first text
+  // in a conversation names Moowo Media and says how to stop.
+  async function say(to, message) {
+    const first = !threads.get(to).some((turn) => turn.role === "assistant" && turn.channel === "text");
+    const body = first ? firstText(message) : message;
     await sendSms({ to, body });
     threads.add(to, "assistant", body, "text");
   }

@@ -32,6 +32,15 @@ Mia, Moowo's demo sales agent, runs on the Express server in `server/` on OpenAI
 
 1. **Deploy `server/`** to a Node 20+ host that supports WebSockets (for example Render, Railway or Fly.io; GitHub Pages can't run it). Start command: `npm start`. Set the variables from `server/.env.example` as host secrets: `OPENAI_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `PUBLIC_BASE_URL` set to the exact public HTTPS URL. Check `GET /healthz`.
 2. **SMS registration (US):** texts from a US 10DLC number to US phones need an approved A2P 10DLC brand and campaign in Twilio. Add the number to the campaign's Messaging Service and set `TWILIO_MESSAGING_SERVICE_SID`. Until then, inbound texts arrive but Mia's replies are blocked by carriers. Calls are unaffected.
+   For the campaign form (the brand's name and details must match how the site describes Moowo Media):
+   - **Use case:** customer care or low-volume mixed. Not marketing: verbal opt-in doesn't cover promotional texts.
+   - **Message flow / opt-in description:** "People opt in by texting (786) 463-0490 first, or by calling it and saying yes when Mia, our AI assistant, asks. Before the first text on a call, Mia reads a consent script (who is texting, up to three texts about their request, message and data rates, HELP and STOP, links to our terms and privacy policy) and only texts after a clear yes. Script: https://moowomedia.com/sms-consent"
+   - **Privacy policy:** https://moowomedia.com/privacy. **Terms:** https://moowomedia.com/terms.
+   - **Sample messages** (the server adds the footer to the first text of every call or text conversation):
+     - `Moowo Media: Here's our team's email, hello@moowomedia.com – Mia, Moowo. Msg & data rates may apply. Reply HELP for help, STOP to opt out.`
+     - `Moowo Media: Book a 15-min call with Moowo: https://cal.com/moowomedia/15min – Mia. Msg & data rates may apply. Reply HELP for help, STOP to opt out.`
+   - **Opt-out, opt-in and help keywords:** STOP (and Twilio's other opt-out words), START, HELP. Mia stays silent on these, so Twilio sends the replies: set them in the Messaging Service's opt-out management. Suggested HELP reply: `Moowo Media: Mia, our AI assistant, answers questions about our services. Help: hello@moowomedia.com or moowomedia.com/terms. Msg & data rates may apply. Reply STOP to opt out.` Suggested STOP reply: `Moowo Media: You're unsubscribed and won't get more texts. Reply START to resubscribe.`
+   - Consent on calls is spoken, and isn't stored beyond Twilio's call record and Mia's 24-hour memory. If the campaign reviewer asks for stored proof, call recordings or a consent log would need adding.
 3. **Point the number at the server** (Twilio Console → Phone Numbers → +1 786 463 0490):
    - Voice: "A call comes in" → Webhook `https://<server>/twilio/voice`, HTTP POST.
    - Messaging: "A message comes in" → Webhook `https://<server>/twilio/sms`, HTTP POST. If the number belongs to a Messaging Service, set that service's incoming-message webhook to this URL instead.

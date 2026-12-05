@@ -1,9 +1,12 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { bridgeCall, cleanTranscript, createCallRegistry, demoSession, isVoiced, phoneSession } from "../agent/phone.js";
 import { createThreadStore } from "../agent/memory.js";
 import { createSlots } from "../agent/limits.js";
 import { createDemoService, createDemoStore } from "../agent/demos.js";
+import { TEXT_CONSENT_SCRIPT } from "../agent/prompt.js";
+import { OPT_OUT_FOOTER } from "../agent/twilio.js";
 import { FakeSocket, quietLog, sampleBrief, sampleCrawl, silent, testConfig, voiced } from "./helpers.mjs";
 
 const caller = "+13055550123";
@@ -108,12 +111,30 @@ test("send_text texts the caller's own number and returns the result to the mode
   startLive();
   live.receive(toolCall("send_text", { message: "**Team:** hello@moowomedia.com – Mia, Moowo" }));
   await flush();
-  assert.deepEqual(texts, [{ to: caller, body: "Team: hello@moowomedia.com – Mia, Moowo" }]);
+  assert.deepEqual(texts, [
+    { to: caller, body: `Moowo Media: Team: hello@moowomedia.com – Mia, Moowo. ${OPT_OUT_FOOTER}` },
+  ]);
   const output = live.ofType("response.item.create").at(-1).item;
   assert.equal(output.type, "function_call_output");
   assert.equal(output.call_id, "call_send_text");
   assert.equal(JSON.parse(output.output).ok, true);
   assert.equal(live.ofType("response.create").length, 1);
+  live.receive(toolCall("send_text", { message: "Recap: more reels for the café – Mia, Moowo" }));
+  await flush();
+  assert.equal(texts[1].body, "Recap: more reels for the café – Mia, Moowo", "only the first text carries the footer");
+});
+
+test("on calls, Mia must read the consent script and hear a yes before any text", () => {
+  const session = phoneSession(testConfig(), []);
+  assert.ok(session.instructions.includes(TEXT_CONSENT_SCRIPT));
+  assert.match(TEXT_CONSENT_SCRIPT, /Message and data rates may apply\. Reply HELP for help, or STOP to opt out/);
+  assert.match(TEXT_CONSENT_SCRIPT, /moowomedia\.com\/terms and moowomedia\.com\/privacy\. Would you like me to text you, yes or no\?$/);
+  assert.match(session.delegation.responses.instructions, /only after Mia read the text consent script on this call and the caller clearly said yes/);
+});
+
+test("the consent script published at /sms-consent is the one Mia reads", () => {
+  const page = readFileSync(new URL("../../src/pages/Legal.jsx", import.meta.url), "utf8");
+  assert.ok(page.includes(`"${TEXT_CONSENT_SCRIPT}"`), "update CONSENT_SCRIPT in src/pages/Legal.jsx to match TEXT_CONSENT_SCRIPT");
 });
 
 test("send_text refuses withheld caller IDs and caps texts per call", async (t) => {
@@ -301,7 +322,9 @@ test("saying 'end demo' brings Mia back to pitch and text the booking link", asy
 
   mia.receive(toolCall("send_booking_link"));
   await flush();
-  assert.deepEqual(texts, [{ to: caller, body: "Book a 15-min call with Moowo: https://cal.com/moowomedia/15min – Mia" }]);
+  assert.deepEqual(texts, [
+    { to: caller, body: `Moowo Media: Book a 15-min call with Moowo: https://cal.com/moowomedia/15min – Mia. ${OPT_OUT_FOOTER}` },
+  ]);
   assert.equal(JSON.parse(mia.ofType("response.item.create").at(-1).item.output).ok, true);
   mia.receive(toolCall("send_booking_link"));
   await flush();
@@ -310,7 +333,7 @@ test("saying 'end demo' brings Mia back to pitch and text the booking link", asy
   twilio.receive({ event: "stop" });
   const saved = threads.get(caller).map((turn) => turn.text).join(" | ");
   assert.match(saved, /Moowo makes content/);
-  assert.match(saved, /\[texted\] Book a 15-min call/);
+  assert.match(saved, /\[texted\] Moowo Media: Book a 15-min call/);
   assert.doesNotMatch(saved, /oat milk|Sam\./, "demo turns are never saved to Mia's memory");
 });
 

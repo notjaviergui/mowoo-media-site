@@ -17,6 +17,14 @@ import WorkUs from "./pages/WorkUs";
 import Newsletter from "./pages/Newsletter";
 import JoinUs from "./pages/JoinUs";
 import ClientsPortal from "./pages/ClientsPortal";
+import { Privacy, SmsConsent, SmsTerms } from "./pages/Legal";
+
+// Legal pages (also built as real files by the build script, so their links return 200).
+const legalPages = [
+  ["/privacy", Privacy],
+  ["/terms", SmsTerms],
+  ["/sms-consent", SmsConsent],
+];
 const servicePaths = [
   "/services",
   "/components/services/creativesection",
@@ -101,6 +109,17 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             </Layout>
           }
         />
+        {legalPages.map(([path, Page]) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <Layout>
+                <Page />
+              </Layout>
+            }
+          />
+        ))}
         <Route
           path="*"
           element={

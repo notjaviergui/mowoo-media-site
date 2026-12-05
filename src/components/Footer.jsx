@@ -23,7 +23,7 @@ export default function Footer() {
       <motion.div key={pathname} className="footer-brand" initial={reduced ? "visible" : "hidden"} whileInView="visible" viewport={{ once: true, amount: 0.2 }}>
         <Link to="/" aria-label="Moowo Media home"><BounceWord word="MOOWO" reduced={reduced} row={0} /><BounceWord word="MEDIA" reduced={reduced} row={1} /></Link>
       </motion.div>
-      <div className="footer-bottom"><span>© {new Date().getFullYear()} Moowo Media</span><span>Good content. Clear direction.</span><a href="#main-content">Back to top ↑</a></div>
+      <div className="footer-bottom"><span>© {new Date().getFullYear()} Moowo Media</span><span>Good content. Clear direction.</span><nav aria-label="Legal" className="footer-legal"><Link to="/privacy">Privacy</Link><Link to="/terms">SMS terms</Link><Link to="/sms-consent">SMS consent</Link></nav><a href="#main-content">Back to top ↑</a></div>
     </footer>
   );
 }
