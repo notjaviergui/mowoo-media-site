@@ -9,6 +9,7 @@ import { clamp, cover, ease, fitCanvas, loadSequence, nearest, seg } from "../..
 const FRAMES = 144;
 const base = `${import.meta.env.BASE_URL}approach-film/`;
 const TALL = "(max-aspect-ratio: 4/5)";
+const WIDE = "(min-width: 761px)";
 const frameUrl = (set) => (i) => `${base}${set}/f${String(i).padStart(3, "0")}.jpg`;
 
 // Scroll plan, as fractions of the pinned scroll.
@@ -25,14 +26,23 @@ const beats = [
   [0.685, 0.725, 0.84, 0.87],
 ];
 
-function Card({ step, index, cardRef }) {
+// On wide screens chapters alternate: odd ones are set in large type inside the film, even ones
+// ride on a card. On phones every chapter is a card. The title's last word sits on the lime chip.
+const isType = (index) => index % 2 === 0;
+
+function Chapter({ step, index, chapterRef }) {
   const [title, number, , lead, copy, output] = step;
+  const words = title.split(" ");
+  const chip = words.pop();
   return (
-    <li ref={cardRef} className="approach-film-card" style={{ "--i": index }}>
+    <li ref={chapterRef} className={`approach-film-card ${isType(index) ? "is-type" : "is-card"}`}>
       <span className="approach-film-num">{number}</span>
-      <h3>{title}</h3>
+      <h3>
+        {words.length > 0 && <><span className="approach-film-big">{words.join(" ")}</span>{" "}</>}
+        <span className="approach-film-chip">{chip}<i className="approach-film-spark" aria-hidden="true">✳︎</i></span>
+      </h3>
       <p className="approach-film-lead">{lead}</p>
-      <p>{copy}</p>
+      <p className="approach-film-copy">{copy}</p>
       <span className="approach-film-output">{output}</span>
     </li>
   );
@@ -65,7 +75,7 @@ function StillApproach({ steps }) {
         <Summit className="approach-film-summit" />
         <div className="approach-film-intro"><Intro /></div>
       </div>
-      <ol className="approach-film-cards section-shell">{steps.map((step, i) => <Card key={step[1]} step={step} index={i} />)}</ol>
+      <ol className="approach-film-cards section-shell">{steps.map((step, i) => <Chapter key={step[1]} step={step} index={i} />)}</ol>
     </section>
   );
 }
@@ -79,6 +89,7 @@ function FilmApproach({ steps }) {
   const hint = useRef(null);
   const load = useRef(null);
   const rail = useRef(null);
+  const wash = useRef(null);
   const cards = useRef([]);
   const fills = useRef([]);
 
@@ -86,6 +97,14 @@ function FilmApproach({ steps }) {
     const cv = canvas.current;
     const ctx = cv.getContext("2d");
     const set = window.matchMedia(TALL).matches ? "tall" : "wide";
+    const wide = window.matchMedia(WIDE);
+    let navOver = false;
+    // The nav turns see-through while the film fills the screen beneath it.
+    const setNavOver = (on) => {
+      if (on === navOver) return;
+      navOver = on;
+      document.body.toggleAttribute("data-nav-over-film", on);
+    };
     let sequence = null;
     let version = 0;
     let drawnKey = "";
@@ -132,19 +151,25 @@ function FilmApproach({ steps }) {
       hint.current.style.opacity = 1 - seg(p, HINT[0], HINT[1]);
       const out = ease(seg(p, INTRO[0], INTRO[1]));
       intro.current.style.opacity = 1 - out;
-      intro.current.style.transform = `translate3d(0, ${-out * 60}px, 0)`;
+      intro.current.style.transform = `translate3d(0, ${-out * 24}px, 0)`;
+      intro.current.style.filter = out > 0 ? `blur(${(out * 8).toFixed(2)}px)` : "";
       // The rail shows during the climb and clears the view for the flag at the top.
       rail.current.style.setProperty("--shown", out * (1 - arrived));
 
+      // Chapters only get their in/out progress; CSS turns it into soft, staggered fades.
+      let typeShown = 0;
       cards.current.forEach((el, i) => {
         const [a, b, c, d] = beats[i];
-        const rising = p < b;
-        const opacity = rising ? seg(p, a, b) : 1 - seg(p, c, d);
-        const y = rising ? (1 - ease(seg(p, a, b))) * 70 : -ease(seg(p, c, d)) * 50;
-        el.style.opacity = opacity;
-        el.style.visibility = opacity < 0.01 ? "hidden" : "visible";
-        el.style.transform = `translate3d(0, ${y}px, 0) rotate(${rising ? (1 - seg(p, a, b)) * -3 : 0}deg)`;
+        const enter = ease(seg(p, a, b));
+        const leave = ease(seg(p, c, d));
+        el.style.setProperty("--in", enter.toFixed(4));
+        el.style.setProperty("--out", leave.toFixed(4));
+        el.style.visibility = enter > 0 && leave < 1 ? "visible" : "hidden";
+        if (isType(i)) typeShown = Math.max(typeShown, enter * (1 - leave));
       });
+      // A soft cream haze behind the large type, so it reads without a box.
+      wash.current.style.opacity = Math.max(1 - out, wide.matches ? typeShown : 0);
+      setNavOver(rect.top <= 1 && rect.bottom > window.innerHeight * 0.5);
       fills.current.forEach((el, i) => el?.style.setProperty("--p", seg(p, chapters[i][0], chapters[i][1])));
 
       raf = requestAnimationFrame(frame);
@@ -153,13 +178,17 @@ function FilmApproach({ steps }) {
       if (on === running) return;
       running = on;
       if (on) raf = requestAnimationFrame(frame);
-      else cancelAnimationFrame(raf);
+      else {
+        cancelAnimationFrame(raf);
+        setNavOver(false);
+      }
     };
     const onScreen = new IntersectionObserver((entries) => setRunning(entries[0].isIntersecting));
     onScreen.observe(section.current);
 
     return () => {
       sequence?.cancel();
+      setNavOver(false);
       near.disconnect();
       onScreen.disconnect();
       cancelAnimationFrame(raf);
@@ -172,9 +201,10 @@ function FilmApproach({ steps }) {
         <canvas ref={canvas} aria-hidden="true" />
         <div ref={summit} className="approach-film-summit-layer" aria-hidden="true"><Summit className="approach-film-summit" /></div>
         <div className="approach-film-shade" aria-hidden="true" />
+        <div ref={wash} className="approach-film-wash" aria-hidden="true" />
         <div ref={intro} className="approach-film-intro"><Intro /></div>
         <ol className="approach-film-cards">
-          {steps.map((step, i) => <Card key={step[1]} step={step} index={i} cardRef={(el) => { cards.current[i] = el; }} />)}
+          {steps.map((step, i) => <Chapter key={step[1]} step={step} index={i} chapterRef={(el) => { cards.current[i] = el; }} />)}
         </ol>
         <div ref={rail} className="approach-film-rail" aria-hidden="true">
           {steps.map((step, i) => (
