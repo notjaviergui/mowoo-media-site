@@ -11,7 +11,7 @@ import { FakeSocket, quietLog, sampleBrief, sampleCrawl, silent, testConfig, voi
 
 const caller = "+13055550123";
 
-function setup(t, { from = caller, sendSms, env, makeBrief } = {}) {
+function setup(t, { from = caller, sendSms, env, makeBrief, payments = null } = {}) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   const config = testConfig(env);
   const registry = createCallRegistry();
@@ -38,6 +38,7 @@ function setup(t, { from = caller, sendSms, env, makeBrief } = {}) {
     optedOut: new Set(),
     sendSms: sendSms ?? (async (message) => texts.push(message)),
     demos,
+    payments,
     liveCalls,
     connect: () => {
       const socket = sockets.length ? new FakeSocket() : live;
@@ -243,10 +244,24 @@ test("calls are capped at the configured length", (t) => {
 const quietFor = (t, ms) => {
   for (let elapsed = 0; elapsed < ms; elapsed += 250) t.mock.timers.tick(250);
 };
+const media = (twilio) => twilio.ofType("media", "event").map((message) => message.media.payload);
+// GPT-Live streams audio continuously in real time, silence included.
+const stream = (t, socket, ms, delta = silent) => {
+  for (let elapsed = 0; elapsed < ms; elapsed += 20) {
+    socket.receive({ type: "session.output_audio.delta", delta });
+    t.mock.timers.tick(20);
+  }
+};
 const openSession = (socket, id) => {
   socket.emit("open");
   socket.receive({ type: "session.started", session: { id } });
 };
+// Mia's hand-over line: the switch into the demo waits for it.
+const handOver = (socket, startMs = 60_000) => {
+  socket.receive({ type: "session.output_transcript.delta", delta: "I'm connecting you to Sam now.", start_ms: startMs });
+  socket.receive({ type: "session.output_audio.delta", delta: voiced });
+};
+const callerAudio = (socket) => socket.ofType("session.input_audio.append").filter((message) => message.audio !== silent);
 
 async function intoDemo(t, options) {
   const ctx = setup(t, options);
@@ -258,65 +273,108 @@ async function intoDemo(t, options) {
   return ctx;
 }
 
-test("demo sessions answer as the business in their own voice, with one tool to hand back", () => {
-  const session = demoSession(testConfig(), { brief: sampleBrief(), website: "joescoffee.com" });
+test("demo sessions answer as the business in their own voice, say it's a demo once, and can text", () => {
+  const session = demoSession(testConfig(), { brief: sampleBrief(), website: "joescoffee.com" }, { ownerNotes: "Them: Mostly catering orders." });
   assert.equal(session.audio.output.voice, "cedar");
   assert.deepEqual(session.audio.format, { type: "audio/pcmu", rate: 8000 });
   assert.match(session.instructions, /You are Sam, the AI assistant for Joe's Coffee/);
   assert.match(session.instructions, /Hours: Daily 7am–3pm/);
-  assert.match(session.input[0].content[0].text, /Thanks for calling Joe's Coffee, this is Sam/);
-  assert.deepEqual(session.delegation.responses.tools.map((tool) => tool.name), ["end_demo"]);
+  assert.match(session.instructions, /Don't say it again, and don't talk about "a live setup"/);
+  assert.doesNotMatch(session.instructions, /In a live setup I'd/);
+  assert.match(session.instructions, /What they told Mia while you were being set up[\s\S]*Mostly catering orders/);
+  assert.match(session.instructions, /payment links aren't available in this demo/, "no Stripe key: confirmations only");
+  assert.equal(
+    session.input[0].content[0].text,
+    `Start now by saying exactly: "Thanks for calling Joe's Coffee, this is Sam, the AI assistant. Just so you know, this is a demo, so nothing is really booked or charged. How can I help?" Then wait for them to speak.`,
+  );
+  assert.deepEqual(session.delegation.responses.tools.map((tool) => tool.name), ["end_demo", "send_demo_text"]);
+  const paying = demoSession(testConfig(), { brief: sampleBrief(), website: "joescoffee.com" }, { paymentLinks: true });
+  assert.match(paying.delegation.responses.instructions, /kind "payment_link": a Stripe test checkout/);
 });
 
-test("start_business_demo builds the demo, lets Mia hand over, then switches voices", async (t) => {
+// Mia says her hand-over line; the prepared demo session greets; the call switches with no gap.
+async function demoLive(t, options) {
+  const ctx = await intoDemo(t, options);
+  const demo = ctx.sockets[1];
+  openSession(demo, "live_demo");
+  demo.receive({ type: "session.output_audio.delta", delta: voiced }); // its greeting, waiting
+  handOver(ctx.live);
+  quietFor(t, 1_000);
+  assert.equal(ctx.live.readyState, 3, "switched to the demo agent");
+  return { ...ctx, demo };
+}
+
+test("start_business_demo opens the demo session while Mia hands over, then switches with no gap", async (t) => {
   const { live, sockets, twilio, demos } = await intoDemo(t);
   const output = JSON.parse(live.ofType("response.item.create").at(-1).item.output);
   assert.equal(output.ok, true);
   assert.equal(output.agentName, "Sam");
+  assert.match(output.next, /read the text consent script and wait for their answer/, "no yes to texts yet, so ask before handing over");
+  assert.match(output.next, /"I'm connecting you to Sam now\."/);
   assert.equal(live.ofType("response.create").length, 1, "Mia speaks the hand-over line");
   assert.ok(demos.store.active(caller));
-
-  live.receive({ type: "session.output_audio.delta", delta: voiced }); // "Connecting you to Sam…"
-  quietFor(t, 500);
-  assert.equal(sockets.length, 1, "no switch while Mia is talking");
-  quietFor(t, 1_000);
-  assert.equal(sockets.length, 2);
-  assert.equal(live.readyState, 3, "Mia's session is closed");
-  assert.equal(live.ofType("session.close").length, 1);
+  assert.equal(sockets.length, 2, "the demo session opens straight away");
 
   const demo = sockets[1];
-  twilio.receive({ event: "media", media: { payload: voiced } });
-  assert.equal(demo.sent.length, 0, "no caller audio until the demo session starts");
   openSession(demo, "live_demo");
   const start = demo.ofType("session.start")[0].session;
   assert.equal(start.audio.output.voice, "cedar");
   assert.match(start.input[0].content[0].text, /Joe's Coffee/);
+  demo.receive({ type: "session.output_audio.delta", delta: voiced }); // "Thanks for calling…", waiting
+  demo.receive({ type: "session.output_transcript.delta", delta: "Thanks for calling Joe's Coffee", start_ms: 0 });
   twilio.receive({ event: "media", media: { payload: voiced } });
-  assert.equal(demo.ofType("session.input_audio.append").length, 1);
+  quietFor(t, 1_000);
+  assert.equal(live.readyState, 1, "no switch before Mia's hand-over line");
+  assert.ok(demo.ofType("session.input_audio.append").length >= 40, "the waiting session hears silence, so it can speak");
+  assert.equal(callerAudio(demo).length, 0, "and no caller audio before the switch");
 
-  const before = twilio.ofType("media", "event").length;
+  live.receive({ type: "session.output_transcript.delta", delta: "Thanks! I'm connecting you", start_ms: 20_000 });
+  live.receive({ type: "session.output_transcript.delta", delta: " to Sam now.", start_ms: 20_000 });
   live.receive({ type: "session.output_audio.delta", delta: voiced });
-  assert.equal(twilio.ofType("media", "event").length, before, "the old session is ignored");
+  const mia = media(twilio).length;
+  quietFor(t, 250);
+  assert.equal(live.readyState, 1, "no switch while Mia is talking");
+  quietFor(t, 500);
+  assert.equal(live.readyState, 3, "Mia's session is closed");
+  assert.equal(live.ofType("session.close").length, 1);
+  assert.equal(media(twilio).at(-1), voiced, "the agent's waiting greeting plays at once");
+  assert.equal(twilio.sent.at(-2).event, "clear", "typing queued while waiting is dropped first");
+  assert.ok(media(twilio).slice(mia, -1).every((payload) => payload !== voiced), "nothing else was said in between");
+
+  const fed = demo.ofType("session.input_audio.append").length;
+  quietFor(t, 500);
+  assert.equal(demo.ofType("session.input_audio.append").length, fed, "no more silence once it's live");
+  twilio.receive({ event: "media", media: { payload: voiced } });
+  assert.equal(callerAudio(demo).length, 1, "the caller's audio goes to it now");
+  const before = media(twilio).length;
+  live.receive({ type: "session.output_audio.delta", delta: voiced });
+  assert.equal(media(twilio).length, before, "the old session is ignored");
   demo.receive({ type: "session.output_audio.delta", delta: silent });
-  assert.equal(twilio.ofType("media", "event").length, before + 1);
+  assert.equal(media(twilio).length, before, "silence that piled up behind the greeting is skipped");
+  demo.receive({ type: "session.output_audio.delta", delta: silent });
+  assert.equal(media(twilio).length, before + 1, "then the stream is back in real time");
 });
 
-test("saying 'end demo' brings Mia back to pitch and text the booking link", async (t) => {
-  const { sockets, texts, threads, twilio } = await intoDemo(t);
-  quietFor(t, 7_000);
-  const demo = sockets[1];
-  openSession(demo, "live_demo");
+test("saying 'end demo' brings Mia back at once to ask about it and text the booking link", async (t) => {
+  const { sockets, texts, threads, twilio, demo } = await demoLive(t);
   demo.receive({ type: "session.output_transcript.delta", delta: "Thanks for calling Joe's Coffee, this is Sam.", start_ms: 0 });
   demo.receive({ type: "session.input_transcript.delta", delta: "Do you have oat milk?", start_ms: 3000 });
   demo.receive({ type: "session.output_transcript.delta", delta: "We do, at no extra charge.", start_ms: 5000 });
   demo.receive({ type: "session.input_transcript.delta", delta: "Great. End demo.", start_ms: 8000 });
-  quietFor(t, 3_000);
-  assert.equal(sockets.length, 3);
+  assert.equal(sockets.length, 3, "Mia's session opens as soon as they ask");
   const mia = sockets[2];
   openSession(mia, "live_3");
+  mia.receive({ type: "session.output_audio.delta", delta: voiced }); // "Hi, it's Mia again!…", waiting
+  demo.receive({ type: "session.output_audio.delta", delta: voiced }); // "Sure, handing you back to Mia."
+  const before = media(twilio).length;
+  quietFor(t, 750);
+  assert.equal(demo.readyState, 3);
+  assert.deepEqual(media(twilio).slice(before), [voiced], "Mia speaks the moment the agent finishes");
   const session = mia.ofType("session.start")[0].session;
   assert.equal(session.audio.output.voice, "marin");
-  assert.match(session.input[0].content[0].text, /Hi, it.s Mia again! What did you think of Sam\?/);
+  assert.equal(session.input.at(-1).content[0].text, `Start now by saying exactly: "Hi, it's Mia again! How did you like the demo?" Then wait for them to answer.`, "her opening line on its own, last");
+  assert.match(session.input[0].content[0].text, /you're texting them a link to book a 15-minute call with the Moowo team/);
+  assert.match(session.input[0].content[0].text, /read the text consent script first/, "they never said yes to texts");
   assert.match(session.instructions, /Moowo makes content for cafés like yours/, "Mia remembers the call so far");
   assert.doesNotMatch(session.instructions, /oat milk/, "but not the demo conversation");
 
@@ -342,10 +400,7 @@ test("a split 'end … demo', or the agent's own hand-back line, also brings Mia
     ["user", ["Great. End", " demo."]],
     ["assistant", ["Sure, handing you", " back to Mia now."]],
   ]) {
-    const { sockets } = await intoDemo(t);
-    quietFor(t, 7_000);
-    const demo = sockets[1];
-    openSession(demo, "live_demo");
+    const { sockets, demo } = await demoLive(t);
     const type = who === "user" ? "session.input_transcript.delta" : "session.output_transcript.delta";
     demo.receive({ type, delta: deltas[0], start_ms: 1000 });
     demo.receive({ type: who === "user" ? "session.output_transcript.delta" : "session.input_transcript.delta", delta: "Mm", start_ms: 1500 });
@@ -357,9 +412,7 @@ test("a split 'end … demo', or the agent's own hand-back line, also brings Mia
 });
 
 test("the demo agent's end_demo tool also hands back to Mia", async (t) => {
-  const { sockets } = await intoDemo(t);
-  quietFor(t, 7_000);
-  openSession(sockets[1], "live_demo");
+  const { sockets } = await demoLive(t);
   sockets[1].receive(toolCall("end_demo"));
   await flush();
   quietFor(t, 3_000);
@@ -368,10 +421,7 @@ test("the demo agent's end_demo tool also hands back to Mia", async (t) => {
 });
 
 test("demos are capped: the agent wraps up, then Mia comes back", async (t) => {
-  const { sockets, config } = await intoDemo(t, { env: { DEMO_MAX_CALL_SECONDS: "30" } });
-  quietFor(t, 7_000);
-  const demo = sockets[1];
-  openSession(demo, "live_demo");
+  const { sockets, config, demo } = await demoLive(t, { env: { DEMO_MAX_CALL_SECONDS: "30" } });
   for (let elapsed = 0; elapsed < config.demoMaxCallSeconds * 1000; elapsed += 5_000) {
     demo.receive({ type: "session.input_transcript.delta", delta: " and", start_ms: Date.now() });
     t.mock.timers.tick(5_000);
@@ -390,14 +440,6 @@ test("an unreadable site keeps Mia on the line to ask about the business", async
   assert.equal(sockets.length, 1);
 });
 
-const media = (twilio) => twilio.ofType("media", "event").map((message) => message.media.payload);
-// GPT-Live streams audio continuously in real time, silence included.
-const stream = (t, socket, ms, delta = silent) => {
-  for (let elapsed = 0; elapsed < ms; elapsed += 20) {
-    socket.receive({ type: "session.output_audio.delta", delta });
-    t.mock.timers.tick(20);
-  }
-};
 // A demo whose build waits until the test resolves it.
 async function buildingDemo(t, env) {
   let build;
@@ -428,18 +470,20 @@ test("while a demo builds, typing plays in Mia's silences and through the switch
   assert.equal(media(twilio).at(-1), voiced, "Mia's speech goes through untouched");
 
   await built({ brief: sampleBrief() });
-  live.receive({ type: "session.output_audio.delta", delta: voiced }); // "Connecting you to Sam…"
-  from = media(twilio).length;
-  quietFor(t, 1_500);
-  assert.equal(sockets.length, 2, "the call switched voices");
-  const gap = media(twilio).slice(from);
-  assert.ok(gap.length > 0 && gap.some((payload) => payload !== silent), "typing fills the switch");
-
+  handOver(live);
   const demo = sockets[1];
   openSession(demo, "live_demo");
-  demo.receive({ type: "session.output_audio.delta", delta: silent });
-  assert.deepEqual(twilio.sent.slice(-2).map((message) => message.event), ["clear", "media"], "queued typing is dropped, so the agent isn't delayed");
+  from = media(twilio).length;
+  quietFor(t, 1_500);
+  assert.equal(live.readyState, 1, "the switch waits for the agent's first words");
+  const gap = media(twilio).slice(from);
+  assert.ok(gap.length > 0 && gap.some((payload) => payload !== silent), "typing fills the wait");
+
   demo.receive({ type: "session.output_audio.delta", delta: voiced }); // "Thanks for calling Joe's Coffee…"
+  quietFor(t, 250);
+  assert.equal(live.readyState, 3);
+  assert.deepEqual(twilio.sent.slice(-2).map((message) => message.event), ["clear", "media"], "queued typing is dropped, so the agent isn't delayed");
+  assert.equal(media(twilio).at(-1), voiced);
   quietFor(t, 2_000);
   from = media(twilio).length;
   stream(t, demo, 200);
@@ -464,6 +508,222 @@ test("DEMO_HOLD_SOUND=false keeps the line as it is while a demo builds", async 
   quietFor(t, 2_000);
   stream(t, live, 400);
   assert.ok(media(twilio).slice(1).every((payload) => payload === silent));
+});
+
+// Stands in for Stripe test mode.
+const fakePayments = () => {
+  const made = [];
+  return {
+    made,
+    available: true,
+    async create(link) {
+      made.push(link);
+      return { id: `plink_${made.length}`, url: `https://buy.stripe.com/test_${made.length}` };
+    },
+  };
+};
+const said = (socket, role, text, startMs) =>
+  socket.receive({ type: role === "user" ? "session.input_transcript.delta" : "session.output_transcript.delta", delta: text, start_ms: startMs });
+const outputOf = (socket) => JSON.parse(socket.ofType("response.item.create").at(-1).item.output);
+const demoTextArgs = (kind, args = {}) => ({ kind, details: "", item: "", unit_price: 0, quantity: 1, ...args });
+
+test("on a call, the demo agent texts samples only after a yes to the consent script, within five texts", async (t) => {
+  const payments = fakePayments();
+  const ctx = setup(t, { payments });
+  const { live, sockets, texts, twilio, threads } = ctx;
+  ctx.startLive();
+  said(live, "assistant", `This takes a few seconds. During the demo, Sam can text you a confirmation. ${TEXT_CONSENT_SCRIPT}`, 0);
+  said(live, "user", "Yes please.", 9000);
+  said(live, "assistant", "Great. What do customers usually call you about?", 10_000);
+  for (const message of ["Our email is hello@moowomedia.com – Mia, Moowo", "Recap: more catering orders – Mia, Moowo"]) {
+    live.receive(toolCall("send_text", { message }));
+    await flush();
+  }
+  assert.equal(texts.length, 2);
+  live.receive(toolCall("start_business_demo", { website: "joescoffee.com", details: "" }));
+  await flush();
+  assert.doesNotMatch(outputOf(live).next, /consent script/, "they already said yes, so Mia doesn't ask again");
+  const demo = sockets[1];
+  openSession(demo, "live_demo");
+  demo.receive({ type: "session.output_audio.delta", delta: voiced });
+  handOver(live);
+  quietFor(t, 1_000);
+  assert.equal(live.readyState, 3);
+
+  demo.receive(toolCall("send_demo_text", demoTextArgs("confirmation", { details: "Table for 2, Saturday at 7pm." })));
+  await flush();
+  assert.equal(outputOf(demo).ok, true);
+  assert.equal(texts[2].body, "Moowo demo · Joe's Coffee: Table for 2, Saturday at 7pm. Sample confirmation, nothing was really booked.");
+  demo.receive(toolCall("send_demo_text", demoTextArgs("payment_link", { item: "Cake", unit_price: 30 })));
+  await flush();
+  assert.equal(
+    texts[3].body,
+    "Moowo demo · Joe's Coffee: pay for Cake ($1.00 sample deposit) here: https://buy.stripe.com/test_1 Test checkout, no real charge.",
+    "no stated price for cake, so never a made-up one",
+  );
+  assert.deepEqual(payments.made, [{ name: "Cake – Joe's Coffee (Moowo demo)", amountCents: 100 }]);
+  demo.receive(toolCall("send_demo_text", demoTextArgs("confirmation", { details: "Another" })));
+  await flush();
+  assert.equal(outputOf(demo).ok, false, "two demo texts at most");
+  assert.equal(texts.length, 4);
+
+  said(demo, "user", "Great, end demo.", 20_000);
+  const mia = sockets[2];
+  openSession(mia, "live_3");
+  assert.match(mia.ofType("session.start")[0].session.input[0].content[0].text, /already said yes to texts on this call, so don't ask again/);
+  mia.receive({ type: "session.output_audio.delta", delta: voiced });
+  quietFor(t, 3_000);
+  mia.receive(toolCall("send_booking_link"));
+  await flush();
+  assert.equal(outputOf(mia).ok, true, "the booking link always keeps its place");
+  assert.equal(texts.length, 5);
+
+  twilio.receive({ event: "stop" });
+  const saved = threads.get(caller).map((turn) => turn.text).join(" | ");
+  assert.match(saved, /Book a 15-min call/);
+  assert.doesNotMatch(saved, /Moowo demo ·/, "demo texts stay out of Mia's memory");
+});
+
+test("without a yes to texts, the demo agent's texts are refused and Mia asks before the booking link", async (t) => {
+  const { demo, texts, sockets } = await demoLive(t, { payments: fakePayments() });
+  demo.receive(toolCall("send_demo_text", demoTextArgs("confirmation", { details: "Table for 2" })));
+  await flush();
+  assert.equal(outputOf(demo).ok, false);
+  assert.match(outputOf(demo).reason, /haven't agreed to texts/);
+  assert.equal(texts.length, 0);
+  said(demo, "user", "No thanks. End demo.", 5000);
+  openSession(sockets[2], "live_3");
+  assert.match(sockets[2].ofType("session.start")[0].session.input[0].content[0].text, /read the text consent script first/);
+});
+
+test("a 'no' to the consent script doesn't count as a yes", async (t) => {
+  const ctx = setup(t, { payments: fakePayments() });
+  ctx.startLive();
+  said(ctx.live, "assistant", TEXT_CONSENT_SCRIPT, 0);
+  said(ctx.live, "user", "Yeah, no, please don't.", 5000);
+  said(ctx.live, "assistant", "No problem.", 6000);
+  ctx.live.receive(toolCall("start_business_demo", { website: "joescoffee.com", details: "" }));
+  await flush();
+  openSession(ctx.sockets[1], "live_demo");
+  ctx.sockets[1].receive({ type: "session.output_audio.delta", delta: voiced });
+  handOver(ctx.live);
+  quietFor(t, 1_000);
+  assert.equal(ctx.live.readyState, 3);
+  ctx.sockets[1].receive(toolCall("send_demo_text", demoTextArgs("confirmation", { details: "Table for 2" })));
+  await flush();
+  assert.equal(outputOf(ctx.sockets[1]).ok, false);
+});
+
+test("a yes said just as Mia hands over to the demo still counts", async (t) => {
+  const ctx = setup(t, { payments: fakePayments() });
+  ctx.startLive();
+  ctx.live.receive(toolCall("start_business_demo", { website: "joescoffee.com", details: "" }));
+  await flush();
+  said(ctx.live, "assistant", `${TEXT_CONSENT_SCRIPT} Oh, it's ready: here's Sam.`, 0);
+  openSession(ctx.sockets[1], "live_demo");
+  ctx.sockets[1].receive({ type: "session.output_audio.delta", delta: voiced });
+  ctx.live.receive({ type: "session.output_audio.delta", delta: voiced });
+  said(ctx.live, "user", "Yes, sure.", 9000); // the switch comes before Mia speaks again
+  quietFor(t, 1_000);
+  assert.equal(ctx.live.readyState, 3, "switched to the demo agent");
+  ctx.sockets[1].receive(toolCall("send_demo_text", demoTextArgs("confirmation", { details: "Table for 2" })));
+  await flush();
+  assert.equal(outputOf(ctx.sockets[1]).ok, true);
+  assert.equal(ctx.texts.length, 1);
+});
+
+test("the switch into the demo waits for Mia's hand-over line, not a pause mid-script", async (t) => {
+  const ctx = setup(t, { payments: fakePayments() });
+  const { live, sockets, texts } = ctx;
+  ctx.startLive();
+  live.receive(toolCall("start_business_demo", { website: "joescoffee.com", details: "" }));
+  await flush();
+  const demo = sockets[1];
+  openSession(demo, "live_demo");
+  demo.receive({ type: "session.output_audio.delta", delta: voiced }); // its greeting, ready
+  said(live, "assistant", "It takes a few seconds. I can text that to the number you're calling from.", 1000);
+  live.receive({ type: "session.output_audio.delta", delta: voiced });
+  quietFor(t, 1_200); // Mia pauses between sentences
+  assert.equal(live.readyState, 1, "a pause isn't the hand-over");
+  said(live, "assistant", ` ${TEXT_CONSENT_SCRIPT}`, 1000);
+  said(live, "user", "Yes please. Most people call us about cake orders.", 9000);
+  quietFor(t, 1_000);
+  assert.equal(live.readyState, 1, "they get to answer");
+  said(live, "assistant", "Got it, cake orders. I'm connecting you to Sam now.", 12_000);
+  live.receive({ type: "session.output_audio.delta", delta: voiced });
+  quietFor(t, 1_000);
+  assert.equal(live.readyState, 3, "switched after the hand-over line");
+  assert.match(demo.ofType("session.instructions.append")[0].content, /Updated notes[\s\S]*Them: Yes please\. Most people call us about cake orders\./);
+  demo.receive(toolCall("send_demo_text", demoTextArgs("confirmation", { details: "Cake for Saturday" })));
+  await flush();
+  assert.equal(outputOf(demo).ok, true, "their yes counted");
+  assert.equal(texts.length, 1);
+});
+
+test("if Mia never says the hand-over line, the demo starts at a long pause", async (t) => {
+  const { live, sockets } = await intoDemo(t);
+  openSession(sockets[1], "live_demo");
+  sockets[1].receive({ type: "session.output_audio.delta", delta: voiced });
+  for (let elapsed = 0; elapsed < 45_000; elapsed += 1_000) {
+    live.receive({ type: "session.output_audio.delta", delta: voiced }); // talking, with short pauses
+    quietFor(t, 1_000);
+  }
+  assert.equal(live.readyState, 1, "never mid-sentence, even past the grace time");
+  quietFor(t, 2_000);
+  assert.equal(live.readyState, 3);
+});
+
+test("what the caller tells Mia while the demo builds shapes the demo agent", async (t) => {
+  let build;
+  const ctx = setup(t, { makeBrief: () => new Promise((resolve) => (build = resolve)) });
+  ctx.startLive();
+  said(ctx.live, "user", "It's joescoffee.com", 0);
+  ctx.live.receive(toolCall("start_business_demo", { website: "joescoffee.com", details: "" }));
+  await flush();
+  said(ctx.live, "assistant", `It takes a few seconds. ${TEXT_CONSENT_SCRIPT}`, 1000);
+  said(ctx.live, "user", "Yes.", 9000);
+  said(ctx.live, "assistant", "What do customers usually call you about?", 10_000);
+  said(ctx.live, "user", "Mostly catering orders for offices.", 13_000);
+  build({ brief: sampleBrief() });
+  await flush();
+  await flush();
+  openSession(ctx.sockets[1], "live_demo");
+  const { instructions } = ctx.sockets[1].ofType("session.start")[0].session;
+  assert.match(instructions, /Mia: What do customers usually call you about\?\nThem: Mostly catering orders for offices\./);
+  assert.doesNotMatch(instructions, /Message and data rates|joescoffee\.com\nThem/, "not the consent script, nor what came before the build");
+});
+
+test("after DEMO_MAX_TURNS caller turns, the agent answers, hands back, and Mia is already waiting", async (t) => {
+  const { demo, sockets, live } = await demoLive(t, { env: { DEMO_MAX_TURNS: "2" } });
+  said(demo, "assistant", "Thanks for calling Joe's Coffee.", 0);
+  said(demo, "user", "Do you have oat milk?", 2000);
+  said(demo, "assistant", "We do.", 4000);
+  assert.equal(demo.ofType("session.instructions.append").length, 0);
+  said(demo, "user", "And are you open Sunday?", 6000);
+  assert.match(demo.ofType("session.instructions.append")[0].content, /last question for this demo/);
+  assert.equal(sockets.length, 3, "Mia's session opens while the agent answers");
+  const mia = sockets[2];
+  openSession(mia, "live_3");
+  mia.receive({ type: "session.output_audio.delta", delta: voiced });
+  quietFor(t, 3_000);
+  assert.equal(demo.readyState, 1, "the agent gets to answer first");
+  said(demo, "assistant", "Yes, 7 to 3. I'll hand you back to Mia now.", 8000);
+  demo.receive({ type: "session.output_audio.delta", delta: voiced });
+  quietFor(t, 1_000);
+  assert.equal(demo.readyState, 3, "then Mia takes over");
+  assert.equal(live.readyState, 3);
+});
+
+test("if the session opened early fails, the switch opens it again instead of dropping the call", async (t) => {
+  const { sockets, live, twilio } = await intoDemo(t);
+  sockets[1].emit("error", new Error("boom"));
+  handOver(live);
+  quietFor(t, 1_000);
+  assert.equal(sockets.length, 3);
+  assert.equal(live.readyState, 3);
+  assert.equal(twilio.readyState, 1, "the call carries on");
+  openSession(sockets[2], "live_demo_again");
+  assert.match(sockets[2].ofType("session.start")[0].session.instructions, /You are Sam/);
 });
 
 test("hanging up mid-demo ends the demo so later texts go to Mia", async (t) => {

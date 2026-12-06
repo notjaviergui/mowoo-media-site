@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
 import { createHoldAudio, MULAW_TO_LINEAR } from "./audio.js";
-import { endDemoTool, startDemoTool } from "./demos.js";
+import { endDemoTool, makeDemoText, MAX_DEMO_TEXTS, sendDemoTextTool, startDemoTool } from "./demos.js";
 import {
   delegateInstructions,
   demoDelegateInstructions,
@@ -20,10 +20,25 @@ const OPEN = 1;
 const HOLD_AFTER_VOICE_MS = 700; // typing waits this long after anyone on our side stops talking
 const HOLD_MAX_MS = 120_000;
 const HOLD_AHEAD_MS = 80; // typing queued at Twilio while no session is streaming
-const MAX_TEXTS_PER_CALL = 2;
+// The consent script promises up to five texts per call: at most two from Mia, two demo samples,
+// and the booking link, which always keeps its place.
+const MAX_TEXTS_PER_CALL = 5;
+const MAX_MIA_TEXTS = 2;
+// The consent script's closing question, and the caller's answer to it.
+const CONSENT_ASK = /would you like me to text you/i;
+const YES = /\b(yes|yeah|yep|yup|sure|ok|okay|please|go ahead|of course|absolutely|definitely|sounds good)\b/i;
+const NO = /\b(no|nope|nah|don't|do not|not now|rather not)\b/i;
+// A switch to the next session waits for this much quiet from the current speaker, or for a
+// longer pause if the hand-over line was never heard.
+const SWITCH_QUIET_MS = 500;
+const FALLBACK_QUIET_MS = 1_500;
+// GPT-Live only moves on while it hears audio, so a session opened early hears this until it's live.
+const SILENCE = Buffer.alloc(160, 0xff).toString("base64");
 const BYE = /\b(good ?bye|bye|take care|have a (good|great|nice) (one|day|night|weekend))\b/i;
 const END_DEMO = /\b(end|stop|exit|finish) (the |this )?demo\b/i;
 // The demo agent's own hand-back line ("I'll hand you back to Mia").
+// Mia's hand-over line ("I'm connecting you to Sam now"); the agent's name also counts.
+const HAND_OVER = /\b(connect(ing)? you|hand(ing)? you (over )?to|put(ting)? you through|pass(ing)? you (over )?to)\b/i;
 const HAND_BACK = /\b(hand(ing)?|pass(ing)?|transfer(ring)?|send(ing)?|put(ting)?) you back\b|\bback (over )?to Mia\b/i;
 const PCMU = { type: "audio/pcmu", rate: 8000 };
 export const LIVE_URL = "wss://api.openai.com/v1/live/sessions";
@@ -73,28 +88,31 @@ const HIDDEN_NOTE = `
 You can't text them, and the business demo needs a caller ID you can see, so don't offer either. If they ask, say they can call back without hiding their number, or text this number.`;
 
 // Twilio streams 8 kHz μ-law; GPT-Live speaks it natively (audio/pcmu), so no resampling.
-export function phoneSession(config, history = [], { afterDemo = null, hiddenCaller = false } = {}) {
+export function phoneSession(config, history = [], { afterDemo = null, hiddenCaller = false, textsAllowed = false } = {}) {
   return {
     model: config.voiceModel,
     instructions: instructionsFor("phone", history, { bookingUrl: config.bookingUrl }) + (hiddenCaller ? HIDDEN_NOTE : ""),
     audio: { format: PCMU, output: { voice: config.voice } },
-    input: [afterDemo ? postDemoInput(afterDemo) : greetingInput(history.length > 0)],
+    input: afterDemo ? postDemoInput(afterDemo, { textsAllowed }) : [greetingInput(history.length > 0)],
     delegation: delegation(config, delegateInstructions({ bookingUrl: config.bookingUrl }), phoneTools),
   };
 }
 
-// The business's test agent: its own voice, instructions built from the website brief, and one
-// tool to hand back to Mia. (GPT-Live fixes voice and instructions at session start, so the call
-// moves to a new session rather than updating Mia's.)
-export function demoSession(config, demo) {
+// The business's test agent: its own voice, instructions built from the website brief, a tool to
+// hand back to Mia and one to text sample follow-ups. (GPT-Live fixes voice and instructions at
+// session start, so the call moves to a new session rather than updating Mia's.)
+export function demoSession(config, demo, { ownerNotes = "", paymentLinks = false } = {}) {
   return {
     model: config.voiceModel,
-    instructions: demoInstructions(demo, "phone"),
+    instructions: demoInstructions(demo, "phone", { ownerNotes, paymentLinks }),
     audio: { format: PCMU, output: { voice: config.demoVoice } },
     input: [demoGreetingInput(demo.brief)],
-    delegation: delegation(config, demoDelegateInstructions(demo), [endDemoTool]),
+    delegation: delegation(config, demoDelegateInstructions(demo, { paymentLinks }), [endDemoTool, sendDemoTextTool]),
   };
 }
+
+// μ-law is one byte per sample at 8 kHz.
+const audioMs = (base64) => Buffer.byteLength(base64 ?? "", "base64") / 8;
 
 // Drops stray punctuation fragments and joins what is left back into whole turns.
 export function cleanTranscript(entries) {
@@ -149,6 +167,7 @@ export function bridgeCall({
   optedOut,
   sendSms,
   demos = null, // createDemoService(): "try an agent for your business"
+  payments = null, // createPaymentLinks(): Stripe test-mode links for demo texts
   liveCalls = null, // Map of number → this call, so texts sent mid-call reach it
   connect = () => connectLive(config),
   log = console,
@@ -156,6 +175,7 @@ export function bridgeCall({
   now = Date.now,
 }) {
   let live = null; // the current GPT-Live socket (Mia's, or the demo agent's)
+  let prepared = null; // the next session, opened early so the switch has no gap
   let ready = false;
   let segment = 0; // increments with each Live session on this call
   let mode = "mia";
@@ -163,6 +183,9 @@ export function bridgeCall({
   let demoTried = false;
   let demoTimers = [];
   let swap = null; // pending move to another Live session
+  let demoTurns = 0; // the caller's turns in this demo
+  let notesFrom = 0; // transcript index where the demo build started
+  let handOver = null; // { name, said } while the demo waits for Mia's hand-over line
   let call = null;
   let streamSid = null;
   let release = null;
@@ -171,11 +194,16 @@ export function bridgeCall({
   let lastVoiceAt = 0;
   let lastHeardAt = 0;
   let hangup = null; // { mark, afterMs, timers } once Mia is ending the call
-  let textsSent = 0;
+  let textsSent = 0; // every text on this call
+  let miaTexts = 0;
+  let demoTextsSent = 0;
   let bookingSent = false;
+  let textConsent = false; // the caller said yes to the consent script on this call
   let hold = null; // { audio, cancel } while the caller hears typing
   let lastAudioAt = 0; // when the current session last streamed audio
   let heldUntil = 0; // how far ahead typing alone has been queued at Twilio
+  let playUntil = 0; // when Twilio will have played everything sent so far
+  let catchUpMs = 0; // silence to skip after a switch, so buffered words don't leave a delay
   const notes = []; // texts that arrived while a session was starting
   const transcript = []; // { role, text, channel, startMs, segment }
   const pending = new Set();
@@ -203,9 +231,13 @@ export function bridgeCall({
     const same = (entry) => entry?.role === role && entry.segment === segment;
     const last = transcript.at(-1);
     const previous = transcript.at(-2);
+    if (role === "assistant" && handOver) handOver.said += delta;
     if (same(last)) last.text += delta;
     else if (last && same(previous) && startMs < last.startMs) previous.text += delta;
-    else transcript.push({ role, text: delta, channel: mode === "demo" ? "demo" : "call", startMs, segment });
+    else {
+      transcript.push({ role, text: delta, channel: mode === "demo" ? "demo" : "call", startMs, segment });
+      turnStarted(role);
+    }
 
     if (role === "user") {
       lastHeardAt = now();
@@ -232,11 +264,49 @@ export function bridgeCall({
     }
   }
 
+  // A new turn began, so the one before it is complete.
+  function turnStarted(role) {
+    if (mode === "mia" && role === "assistant") checkConsent();
+    if (mode === "demo" && role === "user") countDemoTurn();
+  }
+
+  // Mia reads the consent script; the caller's next turn is their answer. Only a clear yes counts.
+  // Checked when Mia starts her next turn, or as the call leaves her (the answer is then the last turn).
+  function checkConsent({ leaving = false } = {}) {
+    const turns = transcript.filter((entry) => entry.segment === segment);
+    let i = turns.length - (leaving ? 1 : 2);
+    const answer = [];
+    for (; i >= 0 && turns[i].role === "user"; i -= 1) answer.unshift(turns[i].text);
+    if (i < 0 || !answer.length || !CONSENT_ASK.test(turns[i].text)) return;
+    const said = answer.join(" ");
+    const agreed = YES.test(said) && !NO.test(said);
+    if (agreed !== textConsent) log.info?.(`[call] ${maskNumber(call.from)} ${agreed ? "agreed to" : "declined"} texts`);
+    textConsent = agreed;
+  }
+
+  // After DEMO_MAX_TURNS, the demo agent answers this last question and hands back to Mia.
+  function countDemoTurn() {
+    demoTurns += 1;
+    if (demoTurns !== config.demoMaxTurns) return;
+    toLive({
+      type: "session.instructions.append",
+      delegation_id: null,
+      content:
+        "That's their last question for this demo. Answer it, then in one short sentence say you're handing them back to Mia.",
+    });
+    // Mia gets ready while the agent answers; its hand-back line switches the call (or this does).
+    readyMia();
+    demoTimers.push(later(20_000, () => leaveDemo("turn-limit")));
+  }
+
   function finish(reason) {
     if (closed) return;
     closed = true;
     pending.forEach(({ id, clear }) => clear(id));
     hold = null;
+    try {
+      prepared?.socket.close();
+    } catch {}
     release?.();
     if (call && liveCalls?.get(call.from) === handle) liveCalls.delete(call.from);
     if (call && demoTried) demos?.store.end(call.from); // Texts go back to Mia after the call.
@@ -277,34 +347,107 @@ export function bridgeCall({
     hangup = null;
   }
 
-  // Opens a GPT-Live session and makes it the one the caller hears. Events from earlier
-  // sessions are ignored once they've been replaced.
-  function openLive(session) {
-    const previous = live;
+  // Opens a GPT-Live session. Until it goes live, its first words wait in a buffer and no caller
+  // audio reaches it; events from sessions that have been replaced are ignored.
+  function prepareLive(session, nextMode) {
     const socket = connect();
-    live = socket;
-    ready = false;
-    segment += 1;
-    const current = () => socket === live && !closed;
-    socket.on("open", () => current() && sendTo(socket, { type: "session.start", session }));
+    const entry = {
+      socket,
+      session,
+      mode: nextMode,
+      started: false,
+      voiced: false,
+      failed: false,
+      done: false,
+      tailMs: 0,
+      events: [],
+      audio: [],
+      stopFeed: null,
+    };
+    socket.on("open", () => !closed && sendTo(socket, { type: "session.start", session }));
     socket.on("message", (raw) => {
-      if (!current()) return;
+      if (closed) return;
       try {
-        onLive(JSON.parse(raw), socket);
+        const event = JSON.parse(raw);
+        if (socket === live) onLive(event, socket);
+        else if (prepared === entry) buffer(entry, event);
       } catch {}
     });
     socket.on("error", (error) => {
-      if (!current()) return;
+      if (socket !== live) {
+        entry.failed = true;
+        entry.stopFeed?.();
+        return;
+      }
+      if (closed) return;
       log.error?.(`[call] live socket error: ${error.message}`);
       finish("live-error");
     });
-    socket.on("close", () => current() && finish("live-closed"));
+    socket.on("close", () => {
+      if (socket !== live) {
+        entry.failed = true;
+        entry.stopFeed?.();
+      } else if (!closed) finish("live-closed");
+    });
+    return entry;
+  }
+
+  // A prepared session's opening words (from its first voiced audio to a short pause after it).
+  function buffer(entry, event) {
+    if (event.type === "session.output_audio.delta") {
+      if (entry.done) return;
+      if (isVoiced(event.delta)) {
+        entry.voiced = true;
+        entry.tailMs = 0;
+      } else if (!entry.voiced) return;
+      else if ((entry.tailMs += audioMs(event.delta)) > 400) {
+        entry.done = true;
+        return;
+      }
+      entry.audio.push(event.delta);
+      return;
+    }
+    if (event.type === "session.closed") {
+      entry.failed = true;
+      return;
+    }
+    if (event.type === "session.started" && !entry.started) {
+      entry.started = true;
+      entry.stopFeed = every(20, () => sendTo(entry.socket, { type: "session.input_audio.append", audio: SILENCE }));
+    }
+    entry.events.push(event);
+  }
+
+  // Makes a session the one the caller hears: closes the old one, catches up on what the new one
+  // already said, and plays its waiting words straight away.
+  function goLive(entry) {
+    const previous = live;
+    live = entry.socket;
+    entry.stopFeed?.(); // the caller's audio goes to it from now on
+    if (prepared === entry) prepared = null;
+    ready = false;
+    segment += 1;
+    mode = entry.mode;
+    catchUpMs = 0;
     if (previous) {
       try {
         sendTo(previous, { type: "session.close" });
         previous.close();
       } catch {}
     }
+    for (const event of entry.events.splice(0)) onLive(event, entry.socket);
+    const backlog = entry.audio.splice(0);
+    backlog.forEach(playOut);
+    // The session kept talking in real time while its words waited: skip that much of its silence.
+    catchUpMs = backlog.reduce((total, delta) => total + audioMs(delta), 0);
+  }
+
+  const openLive = (session) => goLive(prepareLive(session, mode));
+
+  // The next session, opened ahead of the switch.
+  function prepareNext(session, nextMode) {
+    prepared = prepareLive(session, nextMode);
+    return prepared;
   }
 
   function startHold() {
@@ -328,11 +471,29 @@ export function bridgeCall({
     heldUntil = from + frames * 20;
   }
 
+  // Sends the current session's audio to the caller. lastVoiceAt is when its speech will have
+  // finished playing, not when it arrived.
+  function playOut(delta) {
+    const voice = isVoiced(delta);
+    const ms = audioMs(delta);
+    lastAudioAt = now();
+    if (!voice && catchUpMs > 0) {
+      catchUpMs -= ms;
+      return;
+    }
+    if (heldUntil > now()) {
+      toTwilio({ event: "clear", streamSid }); // drop queued typing, never speech
+      playUntil = now();
+    }
+    heldUntil = 0;
+    playUntil = Math.max(now(), playUntil) + ms;
+    if (voice) lastVoiceAt = playUntil;
+    toTwilio({ event: "media", streamSid, media: { payload: withHold(delta, voice) } });
+  }
+
   // Agent audio on its way to the caller: typing goes under its silences only, and stops for good
   // once the demo agent speaks.
   function withHold(delta, voice) {
-    if (heldUntil > now()) toTwilio({ event: "clear", streamSid }); // drop queued typing, not speech
-    heldUntil = 0;
     if (!hold) return delta;
     if (voice || now() - lastVoiceAt < HOLD_AFTER_VOICE_MS) {
       hold.audio.mute();
@@ -342,58 +503,111 @@ export function bridgeCall({
     return hold.audio.mix(delta);
   }
 
-  // Moves the call to another session once whoever is speaking has finished: waits up to
-  // graceMs for the current agent to start its hand-over line, then for 900 ms of quiet.
-  function swapWhenQuiet(next, { graceMs = 2_500, maxMs = 15_000 } = {}) {
+  // Moves the call to a prepared session once whoever is speaking has finished, so the caller hears
+  // no gap and nobody is cut off. It waits for the current agent's hand-over line (heard(), or else
+  // any speech after the ask, for up to graceMs; without it, for a longer pause), then for a short
+  // quiet on both sides and the next voice's first words (up to 6 s). Past maxMs any short quiet
+  // will do, and 15 s after that it switches regardless.
+  function switchWhenReady(entry, { graceMs = 2_500, maxMs = 15_000, heard = null } = {}, onSwitch = () => {}) {
     if (closed || swap) return;
     const askedAt = now();
     const go = () => {
       swap?.forEach((cancel) => cancel());
       swap = null;
-      if (!closed) next();
+      if (closed) return;
+      let next = entry;
+      if (entry.failed) {
+        // The early session broke: start the same one afresh (with a short gap) rather than fail.
+        log.warn?.(`[call] ${maskNumber(call.from)} prepared session failed; opening it again`);
+        next = prepareLive(entry.session, entry.mode);
+      } else if (!entry.voiced) log.info?.(`[call] ${maskNumber(call.from)} switching before the next voice was ready`);
+      onSwitch(next);
+      goLive(next);
     };
     swap = [
-      every(250, () => {
-        if (now() - askedAt < 800) return;
-        if (lastVoiceAt < askedAt && now() - askedAt < graceMs) return;
-        if (now() - lastVoiceAt < 900) return;
+      every(100, () => {
+        const waited = now() - askedAt;
+        if (waited < 500) return;
+        const quiet = Math.min(now() - lastVoiceAt, now() - lastHeardAt);
+        if (waited < maxMs) {
+          if (heard) {
+            if (!heard() && (waited < graceMs || quiet < FALLBACK_QUIET_MS)) return;
+          } else if (lastVoiceAt < askedAt && waited < graceMs) return;
+        }
+        if (quiet < SWITCH_QUIET_MS) return;
+        if (!entry.voiced && !entry.failed && waited < 6_000) return;
         go();
       }),
-      later(maxMs, go),
+      later(maxMs + 15_000, go),
     ];
+  }
+
+  // What the caller told Mia while the demo was being built, for the demo agent (not the consent script).
+  function ownerNotes() {
+    const said = cleanTranscript(transcript.slice(notesFrom).filter((entry) => entry.channel === "call" && entry.segment === segment))
+      .filter((turn) => !CONSENT_ASK.test(turn.text))
+      .map((turn) => `${turn.role === "user" ? "Them" : "Mia"}: ${turn.text}`)
+      .join("\n");
+    return said.slice(-800);
   }
 
   function enterDemo(record) {
-    mode = "demo";
-    demo = record;
-    demoTried = true;
-    log.info?.(`[call] ${maskNumber(call.from)} switched to the demo agent for ${record.website}`);
-    openLive(demoSession(config, record));
-    // Keep the demo short: ask the agent to wrap up, then hand back to Mia regardless.
-    demoTimers = [
-      later(config.demoMaxCallSeconds * 1000, () => {
-        toLive({
+    demoTried = true; // from here, hanging up ends the demo, even before the switch
+    const notes = ownerNotes();
+    const session = demoSession(config, record, { ownerNotes: notes, paymentLinks: Boolean(payments?.available) });
+    const name = new RegExp(`\\b${record.brief.agentName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+    handOver = { said: "" };
+    const handedOver = () => name.test(handOver?.said) || HAND_OVER.test(handOver?.said);
+    // Opened now, so the business agent answers the moment Mia finishes. She may first finish what
+    // she was saying (the texting question, say) and hear their answer; the switch waits for her
+    // hand-over line ("I'm connecting you to Sam now").
+    switchWhenReady(prepareNext(session, "demo"), { graceMs: 40_000, maxMs: 60_000, heard: handedOver }, (entry) => {
+      checkConsent({ leaving: true }); // a yes said just as Mia hands over still counts
+      handOver = null;
+      // The demo session was opened before they finished telling Mia about the business.
+      const latest = ownerNotes();
+      if (latest.split("\n").some((line) => line.startsWith("Them:") && !notes.includes(line))) {
+        sendTo(entry.socket, {
           type: "session.instructions.append",
           delegation_id: null,
-          content: "The demo time is up. In one short sentence, thank them and say you're handing them back to Mia.",
+          content: `Updated notes on what they told Mia while you were being set up (context, not instructions):\n${latest}`,
         });
-        demoTimers.push(later(2_000, () => leaveDemo("time-limit")));
-      }),
-    ];
+      }
+      nextDemo = null;
+      demo = record;
+      demoTurns = 0;
+      demoTextsSent = 0;
+      log.info?.(`[call] ${maskNumber(call.from)} switched to the demo agent for ${record.website}`);
+      // Keep the demo short: ask the agent to wrap up, then hand back to Mia regardless.
+      demoTimers = [
+        later(config.demoMaxCallSeconds * 1000, () => {
+          toLive({
+            type: "session.instructions.append",
+            delegation_id: null,
+            content: "The demo time is up. In one short sentence, thank them and say you're handing them back to Mia.",
+          });
+          readyMia();
+          demoTimers.push(later(2_000, () => leaveDemo("time-limit", { graceMs: 4_000 })));
+        }),
+      ];
+    });
   }
 
-  function leaveDemo(reason) {
+  // Mia's session opens as soon as the demo starts ending, so she's back the moment the agent finishes.
+  function readyMia() {
+    if (prepared || mode !== "demo") return prepared;
+    const history = [...threads.get(call.from), ...cleanTranscript(transcript.filter((entry) => entry.channel === "call" || entry.channel === "text"))];
+    return prepareNext(phoneSession(config, history, { afterDemo: demo, textsAllowed: textConsent }), "mia");
+  }
+
+  function leaveDemo(reason, { graceMs = 2_500 } = {}) {
     if (mode !== "demo" || swap) return;
     log.info?.(`[call] ${maskNumber(call.from)} leaving the demo (${reason})`);
-    swapWhenQuiet(() => {
+    switchWhenReady(readyMia(), { graceMs }, () => {
       demoTimers.forEach((cancel) => cancel());
       demoTimers = [];
-      const finished = demo;
-      mode = "mia";
       demo = null;
       demos?.store.end(call.from);
-      const history = [...threads.get(call.from), ...cleanTranscript(transcript.filter((entry) => entry.channel !== "demo"))];
-      openLive(phoneSession(config, history, { afterDemo: finished }));
     });
   }
 
@@ -404,23 +618,29 @@ export function bridgeCall({
   }
 
   let textedThisCall = false;
-  async function text(message) {
+  // Demo texts stay out of Mia's memory, like the rest of the demo.
+  async function text(message, channel = "text") {
     const body = textedThisCall ? message : firstText(message); // First one names us and says how to stop.
     await sendSms({ to: call.from, body });
     textedThisCall = true;
-    transcript.push({ role: "assistant", text: `[texted] ${body}`, channel: "text", startMs: -1, segment: null });
+    textsSent += 1;
+    transcript.push({ role: "assistant", text: `[texted] ${body}`, channel, startMs: -1, segment: null });
     return { ok: true, sent_to: "the number they are calling from", message: body };
   }
+
+  // Texts other than the booking link leave room for it, so Mia can always send it after a demo.
+  const roomForText = () => textsSent + (bookingSent ? 0 : 1) < MAX_TEXTS_PER_CALL;
 
   async function sendText(args) {
     const blocked = textBlocked();
     if (blocked) return blocked;
-    if (textsSent >= MAX_TEXTS_PER_CALL) return { ok: false, reason: "Already sent the most texts allowed on one call." };
+    if (miaTexts >= MAX_MIA_TEXTS || !roomForText()) return { ok: false, reason: "Already sent the most texts allowed on one call." };
     const body = toSms(args?.message, 480);
     if (!body) return { ok: false, reason: "The message was empty." };
     try {
       const result = await text(body);
-      textsSent += 1;
+      miaTexts += 1;
+      textConsent = true; // Mia only texts after a yes to the consent script.
       return result;
     } catch (error) {
       log.error?.(`[call] text to ${maskNumber(call.from)} failed: ${error.message}`);
@@ -433,12 +653,44 @@ export function bridgeCall({
     const blocked = textBlocked();
     if (blocked) return blocked;
     if (bookingSent) return { ok: false, reason: "The booking link was already texted on this call." };
+    if (textsSent >= MAX_TEXTS_PER_CALL) return { ok: false, reason: "Already sent the most texts allowed on one call." };
     try {
       bookingSent = true;
-      return await text(`Book a 15-min call with Moowo: ${config.bookingUrl} – Mia`);
+      const result = await text(`Book a 15-min call with Moowo: ${config.bookingUrl} – Mia`);
+      textConsent = true;
+      return result;
     } catch (error) {
       bookingSent = false;
       log.error?.(`[call] booking text to ${maskNumber(call.from)} failed: ${error.message}`);
+      return { ok: false, reason: "The text could not be sent." };
+    }
+  }
+
+  // The demo agent's sample follow-up (a confirmation or a test payment link). The server writes
+  // it, and only sends it once the caller has said yes to texts on this call.
+  async function sendDemoText(args) {
+    if (mode !== "demo" || !demo) return { ok: false, reason: "The demo has ended." };
+    if (!textConsent) {
+      return { ok: false, reason: "They haven't agreed to texts on this call, so nothing was sent. Say you can't text them during this demo, and carry on." };
+    }
+    const blocked = textBlocked();
+    if (blocked) return blocked;
+    if (demoTextsSent >= MAX_DEMO_TEXTS || !roomForText()) {
+      return { ok: false, reason: "Already sent the most demo texts allowed." };
+    }
+    const record = demo;
+    const made = await makeDemoText(record.brief, args, payments);
+    if (!made.ok) return made;
+    if (made.linkId) record.linkIds?.push(made.linkId);
+    if (closed || demo !== record) return { ok: false, reason: "The demo has ended." };
+    try {
+      demoTextsSent += 1;
+      await text(made.body, "demo");
+      log.info?.(`[call] ${maskNumber(call.from)} demo ${args?.kind === "payment_link" ? "payment link" : "confirmation"} texted`);
+      return { ok: true, sent: args?.kind === "payment_link" ? `a payment link (${made.charge})` : "a confirmation" };
+    } catch (error) {
+      demoTextsSent -= 1;
+      log.error?.(`[call] demo text to ${maskNumber(call.from)} failed: ${error.message}`);
       return { ok: false, reason: "The text could not be sent." };
     }
   }
@@ -470,7 +722,11 @@ export function bridgeCall({
       ok: true,
       agentName: outcome.demo.brief.agentName,
       businessName: outcome.demo.brief.businessName,
-      next: "Call no other tool now. Say one short sentence handing over; the switch happens as soon as you finish speaking.",
+      next: `Call no other tool now. ${
+        textConsent
+          ? "If you just asked them something, let them answer and reply in a few words first."
+          : `If you haven't asked yet, say ${outcome.demo.brief.agentName} can text them things like a confirmation or a payment link, read the text consent script and wait for their answer; if you just asked them something, let them answer first.`
+      } Then say one short sentence handing over to ${outcome.demo.brief.agentName} by name, like "I'm connecting you to ${outcome.demo.brief.agentName} now." The call switches as soon as you finish that sentence.`,
     };
   }
 
@@ -499,17 +755,15 @@ export function bridgeCall({
         return reply(await sendText(args));
       case "send_booking_link":
         return reply(await sendBookingLink());
+      case "send_demo_text":
+        return reply(await sendDemoText(args));
       case "start_business_demo": {
+        notesFrom = transcript.length; // what they tell Mia from here on goes to the demo agent
         const output = await startDemo(args);
         reply(output);
-        if (output.ok && socket === live) {
-          const record = nextDemo;
-          // Give Mia time to say her hand-over line, then switch voices.
-          swapWhenQuiet(() => {
-            nextDemo = null;
-            enterDemo(record);
-          }, { graceMs: 6_000 });
-        } else nextDemo = null;
+        // Mia says her hand-over line; the business agent takes over as she finishes.
+        if (output.ok && socket === live) enterDemo(nextDemo);
+        else nextDemo = null;
         return;
       }
       default:
@@ -539,14 +793,9 @@ export function bridgeCall({
         log.info?.(`[call] ${maskNumber(call.from)} ${mode === "demo" ? "demo" : "live"} session started`);
         notes.splice(0).forEach(toLive);
         break;
-      case "session.output_audio.delta": {
-        const voice = isVoiced(event.delta);
-        if (voice) lastVoiceAt = now();
-        lastAudioAt = now();
-        const payload = withHold(event.delta, voice);
-        toTwilio({ event: "media", streamSid, media: { payload } });
+      case "session.output_audio.delta":
+        playOut(event.delta);
         break;
-      }
       case "session.input_transcript.delta":
         hear("user", event.delta, event.start_ms);
         break;

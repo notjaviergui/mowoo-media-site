@@ -7,6 +7,7 @@ import { createRateLimiter, createSlots, takeAll } from "./agent/limits.js";
 import { createThreadStore } from "./agent/memory.js";
 import { bridgeCall, createCallRegistry } from "./agent/phone.js";
 import { createSmsAgent, createTextModel } from "./agent/sms.js";
+import { createPaymentLinks } from "./agent/stripe.js";
 import {
   createSmsSender,
   emptyMessagingTwiml,
@@ -37,6 +38,9 @@ export function createApp(config, overrides = {}) {
     total: createRateLimiter({ limit: config.callsPerDay, windowMs: DAY }),
   };
 
+  // Test-mode Stripe links that demo agents can text. Off without a test key.
+  const payments = overrides.payments ?? createPaymentLinks(config, { log });
+
   // "Try an agent for your business": in memory only, deleted after DEMO_TTL_MINUTES (30).
   const demoStore =
     overrides.demoStore ??
@@ -45,6 +49,12 @@ export function createApp(config, overrides = {}) {
       onExpire(number, demo) {
         if (demo.active && number.startsWith("+")) {
           threads.add(number, "assistant", "[The 30-minute business demo ended and its details were deleted.]", "text");
+        }
+      },
+      // A deleted demo's payment links stop working too.
+      onRemove(demo) {
+        for (const id of demo.linkIds ?? []) {
+          payments.deactivate(id).catch((error) => log.warn?.(`[stripe] couldn't deactivate a demo link: ${error.message}`));
         }
       },
     });
@@ -69,6 +79,7 @@ export function createApp(config, overrides = {}) {
       reply: overrides.reply ?? createTextModel(config),
       sendSms,
       demos,
+      payments,
       liveCalls,
       log,
     });
@@ -84,6 +95,7 @@ export function createApp(config, overrides = {}) {
       openai: Boolean(config.openaiKey),
       twilio: twilioReady(config),
       publicBaseUrl: Boolean(config.publicBaseUrl),
+      paymentLinks: payments.available,
     });
   });
 
@@ -182,6 +194,7 @@ export function createApp(config, overrides = {}) {
       optedOut,
       sendSms,
       demos,
+      payments,
       liveCalls,
       connect: overrides.connectRealtime,
       log,

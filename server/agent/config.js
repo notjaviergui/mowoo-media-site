@@ -50,6 +50,10 @@ export function loadConfig(env = process.env) {
     demoHoldSound: env.DEMO_HOLD_SOUND !== "false",
     demoTtlMinutes: positiveInt(env.DEMO_TTL_MINUTES, 30),
     demoMaxCallSeconds: positiveInt(env.DEMO_MAX_CALL_SECONDS, 240),
+    // A demo hands back to Mia after this many turns from the person (spoken or texted).
+    demoMaxTurns: positiveInt(env.DEMO_MAX_TURNS, 6),
+    // Stripe test-mode key for demo payment links (sk_test_… or rk_test_…). Live keys are refused.
+    stripeKey: env.STRIPE_SECRET_KEY || "",
     demosPerNumberPerDay: positiveInt(env.DEMOS_PER_NUMBER_PER_DAY, 3),
     demosPerHour: positiveInt(env.DEMOS_PER_HOUR, 30),
 
