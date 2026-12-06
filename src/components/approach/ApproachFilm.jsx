@@ -88,9 +88,9 @@ function Chapter({ step, index, chapterRef }) {
 function Intro() {
   return (
     <div className="approach-film-intro-copy">
-      <p className="eyebrow">How we get there</p>
-      <h2 id="approach-process-title">A little structure.<br /><span>A lot of possibility.</span></h2>
-      <p>Four steps. An ongoing conversation.</p>
+      <p className="eyebrow">How it works</p>
+      <h2 id="approach-process-title">Four steps.<br /><span>More customers.</span></h2>
+      <p>Each step builds on the last.</p>
     </div>
   );
 }

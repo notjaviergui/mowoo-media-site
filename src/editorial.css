@@ -486,6 +486,8 @@ button, a { touch-action: manipulation; }
 .approach-film-spark { display: none; font-style: normal; }
 .approach-film-num { display: inline-grid; place-items: center; min-width: 56px; height: 34px; padding: 0 12px; border-radius: 999px; background: var(--lime); border: 1.5px solid var(--ink); font: 800 16px/1 Syne, sans-serif; }
 .approach-film-card h3 { font-size: clamp(30px, 3.2vw, 48px); line-height: 1.04; margin: 18px 0 12px; }
+/* The title's last word is one unit (the lime chip in type chapters), so it never breaks at a hyphen. */
+.approach-film-chip { white-space: nowrap; }
 .approach-film-card p { font-size: 16px; line-height: 1.6; color: #62665b; margin: 0; }
 .approach-film-card .approach-film-lead { font-size: 19px; line-height: 1.4; color: var(--ink); margin-bottom: 10px; }
 .approach-film-output { display: inline-block; margin-top: 18px; padding: 9px 15px; border: 1px solid #82966d; border-radius: 999px; font-size: 14px; }
@@ -549,8 +551,8 @@ button, a { touch-action: manipulation; }
 .approach-principles li span { margin-right: 18px; font-size: 13px; }
 @media (max-width: 760px) {
   .editorial-page-heading { min-height: calc(100svh - 85px); padding-top: 32px; padding-bottom: 40px; }
-  .editorial-page-heading h1 { font-size: 9.2vw; }
-  .editorial-heading-chip { margin: .16em 0 0; font-size: 1.3em; line-height: .9; }
+  .editorial-page-heading h1 { font-size: 8.4vw; }
+  .editorial-heading-chip { margin: .16em 0 0; font-size: 1.2em; line-height: .9; white-space: nowrap; }
   .editorial-heading-chip::before { border-radius: 14px; }
   .editorial-heading-bottom { margin-top: 36px; }
   .editorial-heading-bottom p { font-size: 18px; }
