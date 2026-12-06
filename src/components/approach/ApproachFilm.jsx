@@ -12,19 +12,54 @@ const TALL = "(max-aspect-ratio: 4/5)";
 const WIDE = "(min-width: 761px)";
 const frameUrl = (set) => (i) => `${base}${set}/f${String(i).padStart(3, "0")}.jpg`;
 
-// Scroll plan, as fractions of the pinned scroll.
-const FILM_END = 0.9; // the last frame is reached here
-const SUMMIT = [0.86, 0.92]; // the sharp summit still fades in over the last frames
-const INTRO = [0.035, 0.085]; // the section title lifts away as the climb starts
-const HINT = [0, 0.03];
-// Each chapter covers a quarter of the film. Card timing is [fade in from, fully in, start fading, gone].
-const chapters = [0, 1, 2, 3].map((i) => [i * (FILM_END / 4), (i + 1) * (FILM_END / 4)]);
-const beats = [
-  [0.07, 0.11, 0.19, 0.22],
-  [0.235, 0.275, 0.415, 0.445],
-  [0.46, 0.5, 0.64, 0.67],
-  [0.685, 0.725, 0.84, 0.87],
-];
+// Scroll plan, in screen heights of pinned scroll. The film eases to a stop at each chapter and
+// holds there while its text is up, so there is time to read; scrolling on sets it moving again.
+const INTRO_HOLD = 0.5; // the title over the rock
+const TRAVEL = 0.8; // the film moving between two chapters
+const HOLD = 0.7; // the film paused while a chapter's text is up
+const TO_SUMMIT = 0.9; // the last leg, up to the flag
+const SUMMIT_HOLD = 0.5; // the flag, before the film dissolves into the lime section below
+const OUTRO = 0.5;
+const STOPS = [0.16, 0.4, 0.64, 0.87]; // where in the film (0..1) each chapter pauses
+
+const smooth = (t) => t * t * (3 - 2 * t);
+
+function buildPlan() {
+  const knots = [[0, 0], [INTRO_HOLD, 0]]; // [scroll, film time]
+  const beats = []; // per chapter: [fade in from, fully in, start fading, gone]
+  const fills = []; // per chapter: the stretch its rail bar fills over
+  let u = INTRO_HOLD;
+  STOPS.forEach((stop) => {
+    const from = u;
+    u += TRAVEL;
+    const arrive = u;
+    u += HOLD;
+    knots.push([arrive, stop], [u, stop]);
+    beats.push([arrive - TRAVEL * 0.4, arrive, u, u + TRAVEL * 0.32]);
+    fills.push([from, u]);
+  });
+  u += TO_SUMMIT;
+  knots.push([u, 1]);
+  const summit = [u - TO_SUMMIT * 0.45, u];
+  u += SUMMIT_HOLD;
+  const outro = [u, u + OUTRO];
+  u += OUTRO;
+  return { knots, beats, fills, summit, outro, intro: [INTRO_HOLD, INTRO_HOLD + TRAVEL * 0.4], hint: [0, 0.2], total: u };
+}
+const PLAN = buildPlan();
+
+// Film time at scroll position u: still on the holds, eased in and out between them.
+function filmAt(u) {
+  const { knots } = PLAN;
+  for (let i = 1; i < knots.length; i += 1) {
+    const [u1, f1] = knots[i];
+    if (u <= u1) {
+      const [u0, f0] = knots[i - 1];
+      return f0 + (f1 - f0) * smooth(seg(u, u0, u1));
+    }
+  }
+  return 1;
+}
 
 // On wide screens chapters alternate: odd ones are set in large type inside the film, even ones
 // ride on a card. On phones every chapter is a card. The title's last word sits on the lime chip.
@@ -41,8 +76,10 @@ function Chapter({ step, index, chapterRef }) {
         {words.length > 0 && <><span className="approach-film-big">{words.join(" ")}</span>{" "}</>}
         <span className="approach-film-chip">{chip}<i className="approach-film-spark" aria-hidden="true">✳︎</i></span>
       </h3>
-      <p className="approach-film-lead">{lead}</p>
-      <p className="approach-film-copy">{copy}</p>
+      <div className="approach-film-body">
+        <p className="approach-film-lead">{lead}</p>
+        <p className="approach-film-copy">{copy}</p>
+      </div>
       <span className="approach-film-output">{output}</span>
     </li>
   );
@@ -111,6 +148,7 @@ function FilmApproach({ steps }) {
     let current = 0;
     let raf = 0;
     let running = false;
+    let mask = "";
 
     // Start loading once the film is about a screen and a half away.
     const near = new IntersectionObserver((entries) => {
@@ -130,9 +168,9 @@ function FilmApproach({ steps }) {
       const rect = section.current.getBoundingClientRect();
       const total = section.current.offsetHeight - stage.current.offsetHeight;
       const top = parseFloat(getComputedStyle(stage.current).top) || 0;
-      const p = clamp((top - rect.top) / total);
+      const u = clamp((top - rect.top) / total) * PLAN.total;
 
-      const target = seg(p, 0, FILM_END) * (FRAMES - 1);
+      const target = filmAt(u) * (FRAMES - 1);
       current += (target - current) * 0.2;
       if (Math.abs(target - current) < 0.01) current = target;
       const k = Math.round(current);
@@ -146,10 +184,23 @@ function FilmApproach({ steps }) {
         }
       }
 
-      const arrived = ease(seg(p, SUMMIT[0], SUMMIT[1]));
+      // The section is dark at the top and lime at the bottom, like its neighbours. Way in, the
+      // frame is masked out from the top so the dark above recedes up it as it slides into place;
+      // way out, after the flag, the whole frame dissolves into the lime below.
+      const v = smooth(clamp(rect.top / window.innerHeight));
+      const nextMask = v > 0 ? `linear-gradient(180deg, transparent ${(v * 100).toFixed(2)}%, #000 ${(v * 170).toFixed(2)}%)` : "";
+      if (nextMask !== mask) {
+        mask = nextMask;
+        stage.current.style.maskImage = mask;
+        stage.current.style.webkitMaskImage = mask;
+      }
+      const leaving = ease(seg(u, PLAN.outro[0], PLAN.outro[1]));
+      stage.current.style.opacity = leaving > 0 ? (1 - leaving).toFixed(4) : "";
+
+      const arrived = ease(seg(u, PLAN.summit[0], PLAN.summit[1]));
       summit.current.style.opacity = arrived;
-      hint.current.style.opacity = 1 - seg(p, HINT[0], HINT[1]);
-      const out = ease(seg(p, INTRO[0], INTRO[1]));
+      hint.current.style.opacity = 1 - seg(u, PLAN.hint[0], PLAN.hint[1]);
+      const out = ease(seg(u, PLAN.intro[0], PLAN.intro[1]));
       intro.current.style.opacity = 1 - out;
       intro.current.style.transform = `translate3d(0, ${-out * 24}px, 0)`;
       intro.current.style.filter = out > 0 ? `blur(${(out * 8).toFixed(2)}px)` : "";
@@ -159,18 +210,18 @@ function FilmApproach({ steps }) {
       // Chapters only get their in/out progress; CSS turns it into soft, staggered fades.
       let typeShown = 0;
       cards.current.forEach((el, i) => {
-        const [a, b, c, d] = beats[i];
-        const enter = ease(seg(p, a, b));
-        const leave = ease(seg(p, c, d));
-        el.style.setProperty("--in", enter.toFixed(4));
-        el.style.setProperty("--out", leave.toFixed(4));
-        el.style.visibility = enter > 0 && leave < 1 ? "visible" : "hidden";
-        if (isType(i)) typeShown = Math.max(typeShown, enter * (1 - leave));
+        const [a, b, c, d] = PLAN.beats[i];
+        const enterK = ease(seg(u, a, b));
+        const leaveK = ease(seg(u, c, d));
+        el.style.setProperty("--in", enterK.toFixed(4));
+        el.style.setProperty("--out", leaveK.toFixed(4));
+        el.style.visibility = enterK > 0 && leaveK < 1 ? "visible" : "hidden";
+        if (isType(i)) typeShown = Math.max(typeShown, enterK * (1 - leaveK));
       });
       // A soft cream haze behind the large type, so it reads without a box.
       wash.current.style.opacity = Math.max(1 - out, wide.matches ? typeShown : 0);
-      setNavOver(rect.top <= 1 && rect.bottom > window.innerHeight * 0.5);
-      fills.current.forEach((el, i) => el?.style.setProperty("--p", seg(p, chapters[i][0], chapters[i][1])));
+      setNavOver(rect.top <= 1 && rect.bottom > window.innerHeight * 0.5 && leaving < 0.3);
+      fills.current.forEach((el, i) => el?.style.setProperty("--p", seg(u, PLAN.fills[i][0], PLAN.fills[i][1])));
 
       raf = requestAnimationFrame(frame);
     };
@@ -196,7 +247,7 @@ function FilmApproach({ steps }) {
   }, []);
 
   return (
-    <section ref={section} className="approach-film" aria-labelledby="approach-process-title">
+    <section ref={section} className="approach-film" style={{ "--pin": PLAN.total }} aria-labelledby="approach-process-title">
       <div ref={stage} className="approach-film-stage">
         <canvas ref={canvas} aria-hidden="true" />
         <div ref={summit} className="approach-film-summit-layer" aria-hidden="true"><Summit className="approach-film-summit" /></div>
