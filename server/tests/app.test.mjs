@@ -99,7 +99,7 @@ test("health check reports configuration without exposing secrets", async (t) =>
   const { app } = createApp(testConfig(), { log: quietLog });
   const base = await serve(t, app);
   const health = await (await fetch(`${base}/healthz`)).json();
-  assert.deepEqual(health, { ok: true, voiceModel: "gpt-live-1.1", openai: true, twilio: true, publicBaseUrl: true });
+  assert.deepEqual(health, { ok: true, voiceModel: "gpt-live-1.1", openai: true, twilio: true, publicBaseUrl: true, paymentLinks: false });
 });
 
 test("browser demo: only allowed origins can start a GPT-Live WebRTC session", async (t) => {

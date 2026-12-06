@@ -1,13 +1,13 @@
 import React from "react";
 import { Link } from "react-router-dom";
 
-const UPDATED = "December 5, 2026";
+const UPDATED = "December 6, 2026";
 const PHONE = "(786) 463-0490";
 const EMAIL = "hello@moowomedia.com";
 
 // Must match TEXT_CONSENT_SCRIPT in server/agent/prompt.js, which Mia reads on calls.
 const CONSENT_SCRIPT =
-  "I can text that to the number you're calling from. That would be up to three texts from Moowo Media about your request, like our contact details or a link to book a call. Message and data rates may apply. Reply HELP for help, or STOP to opt out at any time. Our terms and privacy policy are at moowomedia.com/terms and moowomedia.com/privacy. Would you like me to text you, yes or no?";
+  "I can text that to the number you're calling from. That would be up to five texts from Moowo Media about your request, like sample texts from your business demo, our contact details or a link to book a call. Message and data rates may apply. Reply HELP for help, or STOP to opt out at any time. Our terms and privacy policy are at moowomedia.com/terms and moowomedia.com/privacy. Would you like me to text you, yes or no?";
 
 function LegalPage({ eyebrow, title, intro, children }) {
   return (
@@ -94,6 +94,10 @@ export function Privacy() {
         </li>
         <li>Formspree delivers our website forms, and Beehiiv sends our newsletter.</li>
         <li>Cal.com handles bookings if you schedule a call.</li>
+        <li>
+          Stripe makes the test payment links a demo assistant can text you. They run in Stripe’s test mode, so no
+          payment can be taken, and Stripe receives only the item name and amount.
+        </li>
         <li>GitHub hosts this website.</li>
       </ul>
       <p>Each processes information under its own terms and privacy policy.</p>
@@ -139,7 +143,9 @@ export function SmsTerms() {
       <p>
         Moowo Media texts are conversational messages from Mia, our AI assistant: answers to your questions about our
         services, information you ask for (such as our team’s email or a recap of your request), a business demo if you
-        ask for one, and a link to book a call with our team. We don’t send marketing campaigns.
+        ask for one, and a link to book a call with our team. During a demo, the demo assistant can text you sample
+        follow-ups, such as a booking confirmation or a test payment link. They’re marked as a Moowo demo: nothing is
+        really booked, and test payment links can’t charge you. We don’t send marketing campaigns.
       </p>
 
       <h2>How you opt in</h2>
@@ -154,8 +160,8 @@ export function SmsTerms() {
 
       <h2>Message frequency</h2>
       <p>
-        Message frequency varies. On a call, Mia sends up to three texts related to your request. By text, she replies
-        to the messages you send.
+        Message frequency varies. On a call, Moowo Media sends up to five texts related to your request, including up to
+        two sample texts from a business demo. By text, Mia and the demo assistant reply to the messages you send.
       </p>
 
       <h2>Costs</h2>
@@ -198,7 +204,7 @@ export function SmsConsent() {
       <h2>What callers are told</h2>
       <ul>
         <li>Who is texting (Moowo Media) and what the texts are about (your request)</li>
-        <li>How many texts to expect (up to three on that call)</li>
+        <li>How many texts to expect (up to five on that call)</li>
         <li>“Message and data rates may apply”</li>
         <li>Reply HELP for help, and STOP to opt out at any time</li>
         <li>

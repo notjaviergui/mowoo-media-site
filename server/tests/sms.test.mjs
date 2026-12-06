@@ -19,11 +19,13 @@ function agent({
   makeBrief = async () => ({ brief: sampleBrief() }),
   liveCalls,
   budget,
+  payments = null,
+  env,
 } = {}) {
   const sent = [];
   const threads = createThreadStore();
   const optedOut = new Set();
-  const config = testConfig();
+  const config = testConfig(env);
   const demos = createDemoService({ config, store: createDemoStore({ sweepMs: 0 }), crawl, makeBrief, log: quietLog });
   const sms = createSmsAgent({
     config,
@@ -33,6 +35,7 @@ function agent({
     reply,
     sendSms: async (message) => sent.push(message),
     demos,
+    payments,
     liveCalls,
     budget,
     log: quietLog,
@@ -154,7 +157,7 @@ test("a website by text builds a demo: a 'working on it' text, then the ready te
   assert.equal(await pending, "demo_started");
   assert.equal(
     bodies().at(-1),
-    "Your demo is ready: you're now texting Sam, Joe's Coffee's AI assistant. Text like a customer would. Text DONE when you're finished.",
+    "Your demo is ready: you're now texting Sam, Joe's Coffee's AI assistant. It's a demo, so nothing is really booked or charged. Text like a customer would, and text DONE when you're finished.",
   );
   assert.ok(demos.store.active(caller));
   assert.equal(threads.get(caller).at(-1).text, bodies().at(-1), "Mia remembers she handed over");
@@ -170,7 +173,8 @@ test("during a demo, texts are answered by the business's agent and kept out of 
   const demoRequest = requests.at(-1);
   assert.match(demoRequest.instructions, /You are Sam, the AI assistant for Joe's Coffee/);
   assert.match(demoRequest.instructions, /Latte \$5/);
-  assert.deepEqual(demoRequest.tools.map((tool) => tool.name), ["end_demo"]);
+  assert.deepEqual(demoRequest.tools.map((tool) => tool.name), ["end_demo", "send_demo_text"]);
+  assert.match(demoRequest.instructions, /Don't say it again/, "the ready text already said it's a demo");
   assert.deepEqual(demoRequest.turns, [{ role: "user", text: "Do you have oat milk?" }]);
   assert.equal(threads.get(caller).length, remembered);
   assert.equal(demos.store.active(caller).turns.length, 2);
@@ -182,7 +186,7 @@ test("DONE (or the agent's end_demo) hands back to Mia with the booking link", a
   assert.equal(await sms.handleInbound({ from: caller, body: "Done!" }), "demo_ended");
   assert.equal(
     bodies().at(-1),
-    `Thanks for trying the demo! It's Mia again. Want something like this for real? Book a 15-min call: ${BOOKING}`,
+    `It's Mia again. How did you like the demo? Moowo can build a real one for Joe's Coffee. Book a 15-min call with the team: ${BOOKING}`,
   );
   assert.equal(demos.store.active(caller), null);
   assert.equal(threads.get(caller).at(-1).text, bodies().at(-1));
@@ -192,6 +196,65 @@ test("DONE (or the agent's end_demo) hands back to Mia with the booking link", a
   await second.sms.handleInbound({ from: caller, body: "joescoffee.com" });
   assert.equal(await second.sms.handleInbound({ from: caller, body: "That's all, bye Mia" }), "demo_ended");
   assert.match(second.bodies().at(-1), /cal\.com\/moowomedia\/15min$/);
+});
+
+// Stands in for Stripe test mode.
+const fakePayments = () => {
+  const made = [];
+  return {
+    made,
+    available: true,
+    async create(link) {
+      made.push(link);
+      return { id: `plink_${made.length}`, url: `https://buy.stripe.com/test_${made.length}` };
+    },
+  };
+};
+const demoText = (kind, args = {}) => ({ name: "send_demo_text", args: { kind, details: "", item: "", unit_price: 0, quantity: 1, ...args } });
+
+test("the demo agent can text a sample confirmation and a test payment link, at most two", async () => {
+  const payments = fakePayments();
+  const { sms, bodies, demos } = agent({
+    payments,
+    reply: async (request) => {
+      const last = request.turns.at(-1)?.text ?? "";
+      if (!request.instructions.startsWith("# Role")) return calls("start_business_demo", { website: "joescoffee.com", details: "" });
+      if (/book/.test(last)) {
+        return { text: "You're all set for Saturday at 9! Sending your confirmation now.", calls: [demoText("confirmation", { details: "Table for 2, Saturday at 9am." })] };
+      }
+      return { text: "", calls: [demoText("payment_link", { item: "Latte", unit_price: 5, quantity: 2 })] };
+    },
+  });
+  await sms.handleInbound({ from: caller, body: "joescoffee.com" });
+  assert.match(bodies().at(-1), /It's a demo, so nothing is really booked or charged/);
+  await sms.handleInbound({ from: caller, body: "Can I book a table for 2 on Saturday at 9?" });
+  assert.deepEqual(bodies().slice(-2), [
+    "You're all set for Saturday at 9! Sending your confirmation now.",
+    "Moowo demo · Joe's Coffee: Table for 2, Saturday at 9am. Sample confirmation, nothing was really booked.",
+  ]);
+  await sms.handleInbound({ from: caller, body: "And can I pay for 2 lattes now?" });
+  assert.equal(
+    bodies().at(-1),
+    "Moowo demo · Joe's Coffee: pay for Latte ($10.00) here: https://buy.stripe.com/test_1 Test checkout, no real charge.",
+    "a stated price ($5 latte) times two",
+  );
+  assert.deepEqual(payments.made, [{ name: "Latte – Joe's Coffee (Moowo demo)", amountCents: 1000 }]);
+  assert.deepEqual(demos.store.active(caller).linkIds, ["plink_1"], "kept so the link can be turned off with the demo");
+  const before = bodies().length;
+  await sms.handleInbound({ from: caller, body: "Pay again?" });
+  assert.equal(bodies().length, before, "no third demo text");
+});
+
+test("a text demo hands back to Mia after DEMO_MAX_TURNS texts", async () => {
+  const { sms, bodies, demos } = agent({ reply: demoReply(), env: { DEMO_MAX_TURNS: "2" } });
+  await sms.handleInbound({ from: caller, body: "joescoffee.com" });
+  assert.equal(await sms.handleInbound({ from: caller, body: "Do you have oat milk?" }), "demo_replied");
+  assert.equal(await sms.handleInbound({ from: caller, body: "And almond?" }), "demo_ended_at_limit");
+  assert.deepEqual(bodies().slice(-2), [
+    "Yes, oat milk is free! Anything else?",
+    `It's Mia again. How did you like the demo? Moowo can build a real one for Joe's Coffee. Book a 15-min call with the team: ${BOOKING}`,
+  ]);
+  assert.equal(demos.store.active(caller), null);
 });
 
 test("a business we can't find gets one question back instead of a 'working on it' text", async () => {

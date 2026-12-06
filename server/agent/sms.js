@@ -1,4 +1,4 @@
-import { endDemoTool, hostOf, startDemoTool } from "./demos.js";
+import { endDemoTool, hostOf, makeDemoText, MAX_DEMO_TEXTS, sendDemoTextTool, startDemoTool } from "./demos.js";
 import { demoInstructions, instructionsFor } from "./prompt.js";
 import { canText, firstText, maskNumber } from "./twilio.js";
 
@@ -31,10 +31,11 @@ export function toSms(text, max = 480) {
 export const demoTexts = {
   working: (host) =>
     host ? `Give me about 20 seconds while I look at ${host}…` : "Give me about 20 seconds while I set that up…",
+  // The one place a text demo says it's a demo; the agent then acts like the real assistant.
   ready: (brief) =>
-    `Your demo is ready: you're now texting ${brief.agentName}, ${brief.businessName}'s AI assistant. Text like a customer would. Text DONE when you're finished.`,
-  over: (bookingUrl) =>
-    `Thanks for trying the demo! It's Mia again. Want something like this for real? Book a 15-min call: ${bookingUrl}`,
+    `Your demo is ready: you're now texting ${brief.agentName}, ${brief.businessName}'s AI assistant. It's a demo, so nothing is really booked or charged. Text like a customer would, and text DONE when you're finished.`,
+  over: (bookingUrl, brief) =>
+    `It's Mia again. How did you like the demo? Moowo can build a real one for ${brief?.businessName ?? "your business"}. Book a 15-min call with the team: ${bookingUrl}`,
   failed(outcome, host, bookingUrl) {
     if (outcome.code === "capacity") {
       return `Our demo builder is fully booked right now. Book a 15-min call and the team can show you one: ${bookingUrl}`;
@@ -110,6 +111,7 @@ export function createSmsAgent({
   reply,
   sendSms,
   demos = null, // createDemoService(): business demos by text
+  payments = null, // createPaymentLinks(): test-mode links the demo agent can text
   liveCalls = null, // Map of number → call in progress, so texts sent mid-call reach Mia there
   log = console,
   workingAfterMs = 1200,
@@ -150,9 +152,23 @@ export function createSmsAgent({
   }
 
   async function endDemo(from) {
-    demos.store.end(from);
-    await say(from, demoTexts.over(bookingUrl));
+    const demo = demos.store.end(from);
+    await say(from, demoTexts.over(bookingUrl, demo?.brief));
     return "demo_ended";
+  }
+
+  // The demo agent's sample confirmation or test payment link, sent as its own text.
+  async function demoText(from, demo, args) {
+    if ((demo.texts ?? 0) >= MAX_DEMO_TEXTS) return;
+    const made = await makeDemoText(demo.brief, args, payments);
+    if (!made.ok) {
+      log.info?.(`[sms] demo text for ${maskNumber(from)} not sent: ${made.reason}`);
+      return;
+    }
+    if (made.linkId) demo.linkIds?.push(made.linkId);
+    demo.texts = (demo.texts ?? 0) + 1;
+    await sendSms({ to: from, body: made.body });
+    demos.store.addTurn(from, "assistant", `[sent as a separate text] ${made.body}`);
   }
 
   async function demoTurn(from, body, demo) {
@@ -160,14 +176,25 @@ export function createSmsAgent({
     demos.store.addTurn(from, "user", body);
     let result;
     try {
-      result = await reply({ instructions: demoInstructions(demo, "sms"), turns: demo.turns, tools: [endDemoTool] });
+      result = await reply({
+        instructions: demoInstructions(demo, "sms", { paymentLinks: Boolean(payments?.available) }),
+        turns: demo.turns,
+        tools: [endDemoTool, sendDemoTextTool],
+      });
     } catch (error) {
       log.error?.(`[sms] demo reply failed for ${maskNumber(from)}: ${error.message}`);
     }
     if (result?.calls?.some((call) => call.name === "end_demo")) return endDemo(from);
     const text = toSms(result?.text);
-    await sendSms({ to: from, body: text || DEMO_FALLBACK });
+    const follow = result?.calls?.find((call) => call.name === "send_demo_text");
+    if (text || !follow) await sendSms({ to: from, body: text || DEMO_FALLBACK });
     if (text) demos.store.addTurn(from, "assistant", text);
+    if (follow) await demoText(from, demo, follow.args);
+    // After DEMO_MAX_TURNS texts from them, Mia takes over again.
+    if (demo.turns.filter((turn) => turn.role === "user").length >= config.demoMaxTurns) {
+      await endDemo(from);
+      return "demo_ended_at_limit";
+    }
     return "demo_replied";
   }
 
