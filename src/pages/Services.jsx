@@ -10,6 +10,13 @@ import "../services.css";
 
 const ease = [0.22, 1, 0.36, 1];
 const film = (n) => `${import.meta.env.BASE_URL}services-film/f${String(n).padStart(3, "0")}.jpg`;
+// Sample ad creatives (made with Higgsfield) for the ad fan, in fan order: left, front, right.
+const sampleAds = [
+  { image: "ad-01.jpg", label: "New arrivals", cta: "Shop now" },
+  { image: "ad-02.jpg", label: "Book a stay", cta: "Book now" },
+  { image: "ad-03.jpg", label: "Free quote", cta: "Contact us" },
+];
+const adImage = (name) => `${import.meta.env.BASE_URL}services-ads/${name}`;
 
 const overview = [
   { href: "#content", title: "Video content", text: "Cinematic brand films, photography and scripted social videos.", price: "From $5,000 / month", lead: true },
@@ -240,7 +247,7 @@ function AdCard({ index, progress, image, cta, label }) {
   return (
     <motion.div className="svc-ad" style={{ x, y, rotate, scale, zIndex: index === 1 ? 3 : 1 }}>
       <div className="svc-ad-head"><i>M</i><div>Your brand<small>Sponsored</small></div></div>
-      <img src={film(image)} alt="" loading="lazy" />
+      <img src={adImage(image)} alt="" width="640" height="640" loading="lazy" decoding="async" />
       <div className="svc-ad-foot">{label}<span>{cta}</span></div>
     </motion.div>
   );
@@ -266,9 +273,7 @@ function Ads() {
           <RevealText className="svc-fine">Priced by campaign scope, on request. Ad spend is billed separately.</RevealText>
         </div>
         <div ref={fan} className="svc-fan" aria-hidden="true">
-          <AdCard index={0} progress={spread} image={0} label="See the work" cta="Learn more" />
-          <AdCard index={1} progress={spread} image={8} label="Book a visit" cta="Book now" />
-          <AdCard index={2} progress={spread} image={16} label="Get a quote" cta="Contact us" />
+          {sampleAds.map((ad, i) => <AdCard key={ad.image} index={i} progress={spread} {...ad} />)}
         </div>
       </div>
     </section>
