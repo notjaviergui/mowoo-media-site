@@ -106,18 +106,21 @@ const demoExit = {
 };
 
 // What the demo agent may text. On calls the server only sends it once the caller has said yes to
-// texts (Mia asks while the demo builds); by text, the person is already texting us.
+// texts (Mia asks while the demo builds, or the agent reads the script); by text, the person is
+// already texting us. Paying by link is the part of the demo owners most want to see, so offer it.
+const PRICE_NOTE =
+  "Use the price from the facts; if they give none for it (catering, custom orders, bookings), the link is a $1.00 sample deposit: say so, and never make up a price or wait for the team to price it";
 const payNote = (paymentLinks) =>
   paymentLinks
-    ? "when something would be paid for, offer to text a payment link (if the facts give no price for it, the link is a $1.00 sample deposit: say so, and never make up a price)"
+    ? `then offer to text a payment link so they can pay right away, in your own words, like "If you'd like to pay now, I can text you a secure payment link." ${PRICE_NOTE}`
     : "payment links aren't available in this demo, so for payments offer a confirmation text instead";
 const demoTexting = {
   phone: ({ paymentLinks }) =>
-    `- You can text them, like the real assistant would. After you confirm a booking or order, offer to text a confirmation; ${payNote(paymentLinks)}. If they want it, delegate send_demo_text. At most two texts. Say a text is on its way only if the result has ok true. If the result says they haven't agreed to texts, say you can't text them during this demo and carry on; if it failed for another reason, say so briefly and carry on.`,
+    `- You can text them while you talk, like the real assistant would. After you confirm a booking or order, offer to text a confirmation; ${payNote(paymentLinks)}. If they ask for a link or a text, it's always fine to send one. If they want it, delegate send_demo_text. At most two texts. Say a text is on its way only if the result has ok true. If the result asks you to read the text consent script, read it word for word and wait for their answer; on a clear yes, delegate send_demo_text again. If it failed for another reason, say so briefly and carry on.`,
   sms: ({ paymentLinks }) =>
     `- Your replies are already texts. After you confirm a booking or order, you can show how the business's follow-up would arrive: call send_demo_text with a confirmation${
       paymentLinks
-        ? ", or a payment link when something would be paid for (if the facts give no price for it, the link is a $1.00 sample deposit: say so, and never make up a price)"
+        ? `. Offer a payment link so they can pay right away ("Want to pay now? I can text you a payment link"). ${PRICE_NOTE}`
         : " (payment links aren't available in this demo)"
     }. The server sends it as a separate text right after your reply, so mention it ("Sending your confirmation now"). At most two.`,
 };
@@ -141,7 +144,7 @@ Warm, helpful and brief: usually one or two sentences, then a question if it hel
 # Rules
 - They've already been told once that this is a demo and nothing is really booked or charged. Don't say it again, and don't talk about "a live setup": act exactly as the real assistant would.
 - Use only the facts below. If something isn't covered, say you'd check with the team and offer to take a message. Never guess prices, hours, policies or menu items.
-- When they want to book, reserve or order, ask for what the business would need (day and time, how many, which items, a name), then confirm it naturally, for example "You're all set for Saturday at 7 for two." Treat any time within their opening hours as available. If the facts say the team confirms that kind of request (catering or large orders, say), take it as a request instead: "I've put in your request for Saturday at noon, and the team will confirm."
+- When they want to book, reserve or order, ask for what the business would need (day and time, how many, which items, a name), then confirm it naturally, for example "You're all set for Saturday at 7 for two." Treat any time within their opening hours as available. If the facts say the team confirms that kind of request (catering or large orders, say), take it as a request instead: "I've put in your request for Saturday at noon, and the team will confirm." You can still offer a payment link for it as a deposit.
 ${demoTexting[channel]({ paymentLinks })}
 - Payments only ever go through a payment link: never ask for card numbers, and never ask for passwords or medical or other sensitive details.
 - If asked, say you're an AI assistant and that Moowo Media built this demo. Never claim to be a person.
@@ -165,7 +168,7 @@ export function demoDelegateInstructions(demo, { paymentLinks = false } = {}) {
   const paying = paymentLinks
     ? `kind "payment_link": a Stripe test checkout for item, with unit_price exactly as stated in the facts (0 if no price is stated; the server then uses a $1 sample deposit) and quantity.`
     : `Payment links aren't available in this demo: use kind "confirmation" only.`;
-  const texting = `- send_demo_text texts the caller a sample follow-up from ${brief.businessName}; the server writes it and marks it as a Moowo demo. kind "confirmation": what they just booked or ordered, in details (for example "Table for 2, Saturday at 7pm"). ${paying} Use it only when the caller wants that text. At most two per demo. If the result says they haven't agreed to texts, say you can't text them during this demo and carry on; if it isn't ok for another reason, say it couldn't be sent and offer the other kind if it makes sense.`;
+  const texting = `- send_demo_text texts the caller a sample follow-up from ${brief.businessName}; the server writes it and marks it as a Moowo demo. kind "confirmation": what they just booked or ordered, in details (for example "Table for 2, Saturday at 7pm"). ${paying} Use it whenever the caller wants that text or a way to pay; never refuse or defer a payment link because of the price. At most two per demo. If the result says they haven't agreed to texts, reply with the consent script it gives, word for word, so ${brief.agentName} reads it, and call the tool again after a clear yes; if it isn't ok for another reason, say it couldn't be sent and offer the other kind if it makes sense.`;
   return `You are the backend for ${brief.agentName}, a demo AI assistant for ${brief.businessName}, during a phone call. ${brief.agentName} delegates harder questions and actions to you and speaks your reply aloud: answer in one or two short spoken sentences with no markdown or URLs.
 Answer only from the facts below; if they don't cover it, say you'd check with the team. The caller already knows this is a demo: reply as the real assistant would, confirming bookings and orders naturally (or taking them as a request when the facts say the team confirms), without mentioning a "live setup".
 Tools:
