@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
+import { createHoldAudio, MULAW_TO_LINEAR } from "./audio.js";
 import { endDemoTool, startDemoTool } from "./demos.js";
 import {
   delegateInstructions,
@@ -14,6 +15,11 @@ import { toSms } from "./sms.js";
 import { canText, firstText, isHiddenCaller, maskNumber } from "./twilio.js";
 
 const OPEN = 1;
+// While a business demo is being built the caller hears soft typing, in Mia's silences and in the
+// gap while the call switches voices, until the demo agent starts speaking.
+const HOLD_AFTER_VOICE_MS = 700; // typing waits this long after anyone on our side stops talking
+const HOLD_MAX_MS = 120_000;
+const HOLD_AHEAD_MS = 80; // typing queued at Twilio while no session is streaming
 const MAX_TEXTS_PER_CALL = 2;
 const BYE = /\b(good ?bye|bye|take care|have a (good|great|nice) (one|day|night|weekend))\b/i;
 const END_DEMO = /\b(end|stop|exit|finish) (the |this )?demo\b/i;
@@ -103,17 +109,12 @@ export function cleanTranscript(entries) {
   return turns;
 }
 
-// μ-law byte → linear amplitude, to tell Mia's speech apart from the silence GPT-Live streams
-// between turns (its output is continuous, real-time audio).
-const LEVEL = new Int16Array(256).map((_, byte) => {
-  const u = ~byte & 0xff;
-  const magnitude = ((((u & 0x0f) << 3) + 0x84) << ((u >> 4) & 7)) - 0x84;
-  return u & 0x80 ? -magnitude : magnitude;
-});
+// Tells Mia's speech apart from the silence GPT-Live streams between turns (its output is
+// continuous, real-time audio).
 export function isVoiced(base64, threshold = 600) {
   const bytes = Buffer.from(base64 ?? "", "base64");
   let loud = 0;
-  for (const byte of bytes) if (Math.abs(LEVEL[byte]) > threshold && ++loud > 8) return true;
+  for (const byte of bytes) if (Math.abs(MULAW_TO_LINEAR[byte]) > threshold && ++loud > 8) return true;
   return false;
 }
 
@@ -172,6 +173,9 @@ export function bridgeCall({
   let hangup = null; // { mark, afterMs, timers } once Mia is ending the call
   let textsSent = 0;
   let bookingSent = false;
+  let hold = null; // { audio, cancel } while the caller hears typing
+  let lastAudioAt = 0; // when the current session last streamed audio
+  let heldUntil = 0; // how far ahead typing alone has been queued at Twilio
   const notes = []; // texts that arrived while a session was starting
   const transcript = []; // { role, text, channel, startMs, segment }
   const pending = new Set();
@@ -232,6 +236,7 @@ export function bridgeCall({
     if (closed) return;
     closed = true;
     pending.forEach(({ id, clear }) => clear(id));
+    hold = null;
     release?.();
     if (call && liveCalls?.get(call.from) === handle) liveCalls.delete(call.from);
     if (call && demoTried) demos?.store.end(call.from); // Texts go back to Mia after the call.
@@ -300,6 +305,41 @@ export function bridgeCall({
         previous.close();
       } catch {}
     }
+  }
+
+  function startHold() {
+    if (hold || closed || !config.demoHoldSound) return;
+    hold = { audio: createHoldAudio(), cancel: [every(20, fillGap), later(HOLD_MAX_MS, stopHold)] };
+  }
+
+  function stopHold() {
+    hold?.cancel.forEach((cancel) => cancel());
+    hold = null;
+  }
+
+  // No session is streaming (the call is switching voices): keep a little typing queued.
+  function fillGap() {
+    const at = now();
+    if (at - lastAudioAt < 100 || at - lastVoiceAt < HOLD_AFTER_VOICE_MS) return;
+    const from = Math.max(heldUntil, at);
+    const frames = Math.floor((at + HOLD_AHEAD_MS - from) / 20);
+    if (frames < 1) return;
+    toTwilio({ event: "media", streamSid, media: { payload: hold.audio.alone(frames * 160) } });
+    heldUntil = from + frames * 20;
+  }
+
+  // Agent audio on its way to the caller: typing goes under its silences only, and stops for good
+  // once the demo agent speaks.
+  function withHold(delta, voice) {
+    if (heldUntil > now()) toTwilio({ event: "clear", streamSid }); // drop queued typing, not speech
+    heldUntil = 0;
+    if (!hold) return delta;
+    if (voice || now() - lastVoiceAt < HOLD_AFTER_VOICE_MS) {
+      hold.audio.mute();
+      if (voice && mode === "demo") stopHold();
+      return delta;
+    }
+    return hold.audio.mix(delta);
   }
 
   // Moves the call to another session once whoever is speaking has finished: waits up to
@@ -413,6 +453,7 @@ export function bridgeCall({
       };
     }
     if (mode !== "mia" || nextDemo) return { ok: false, reason: "A demo is already starting." };
+    startHold(); // until the demo agent speaks, or the build fails
     const outcome = await demos.start({
       number: call.from,
       website: args?.website,
@@ -420,7 +461,10 @@ export function bridgeCall({
       channel: "call",
     });
     if (closed) return { ok: false, reason: "The call ended." };
-    if (!outcome.ok) return { ok: false, reason: outcome.reason, thin: Boolean(outcome.thin) };
+    if (!outcome.ok) {
+      stopHold();
+      return { ok: false, reason: outcome.reason, thin: Boolean(outcome.thin) };
+    }
     nextDemo = outcome.demo;
     return {
       ok: true,
@@ -495,10 +539,14 @@ export function bridgeCall({
         log.info?.(`[call] ${maskNumber(call.from)} ${mode === "demo" ? "demo" : "live"} session started`);
         notes.splice(0).forEach(toLive);
         break;
-      case "session.output_audio.delta":
-        if (isVoiced(event.delta)) lastVoiceAt = now();
-        toTwilio({ event: "media", streamSid, media: { payload: event.delta } });
+      case "session.output_audio.delta": {
+        const voice = isVoiced(event.delta);
+        if (voice) lastVoiceAt = now();
+        lastAudioAt = now();
+        const payload = withHold(event.delta, voice);
+        toTwilio({ event: "media", streamSid, media: { payload } });
         break;
+      }
       case "session.input_transcript.delta":
         hear("user", event.delta, event.start_ms);
         break;
@@ -524,10 +572,10 @@ export function bridgeCall({
   function startLive() {
     openLive(phoneSession(config, known() ? threads.get(call.from) : [], { hiddenCaller: !known() }));
 
-    // A line left open in silence (both sides quiet for 40s) is hung up.
+    // A line left open in silence (both sides quiet for 40s) is hung up, unless a demo is building.
     lastHeardAt = now();
     every(5_000, () => {
-      if (now() - Math.max(lastHeardAt, lastVoiceAt) > 40_000) finish("silence");
+      if (!hold && now() - Math.max(lastHeardAt, lastVoiceAt) > 40_000) finish("silence");
     });
 
     // Keep demo calls bounded: ask Mia to wrap up, then end regardless.

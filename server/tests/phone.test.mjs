@@ -390,6 +390,82 @@ test("an unreadable site keeps Mia on the line to ask about the business", async
   assert.equal(sockets.length, 1);
 });
 
+const media = (twilio) => twilio.ofType("media", "event").map((message) => message.media.payload);
+// GPT-Live streams audio continuously in real time, silence included.
+const stream = (t, socket, ms, delta = silent) => {
+  for (let elapsed = 0; elapsed < ms; elapsed += 20) {
+    socket.receive({ type: "session.output_audio.delta", delta });
+    t.mock.timers.tick(20);
+  }
+};
+// A demo whose build waits until the test resolves it.
+async function buildingDemo(t, env) {
+  let build;
+  const ctx = setup(t, { env, makeBrief: () => new Promise((resolve) => (build = resolve)) });
+  ctx.startLive();
+  ctx.live.receive({ type: "session.output_audio.delta", delta: voiced }); // "This takes a few seconds…"
+  ctx.live.receive(toolCall("start_business_demo", { website: "joescoffee.com", details: "" }));
+  await flush();
+  const built = async (result) => {
+    build(result);
+    await flush();
+    await flush();
+  };
+  return { ...ctx, built };
+}
+
+test("while a demo builds, typing plays in Mia's silences and through the switch, never over speech", async (t) => {
+  const { live, twilio, sockets, built } = await buildingDemo(t);
+  let from = media(twilio).length;
+  stream(t, live, 600);
+  assert.ok(media(twilio).slice(from).every((payload) => payload === silent), "no typing right after Mia speaks");
+  from = media(twilio).length;
+  stream(t, live, 400);
+  const typed = media(twilio).slice(from);
+  assert.equal(typed.length, 20, "typing rides on Mia's own stream, adding no audio or delay");
+  assert.ok(typed.some((payload) => payload !== silent));
+  live.receive({ type: "session.output_audio.delta", delta: voiced });
+  assert.equal(media(twilio).at(-1), voiced, "Mia's speech goes through untouched");
+
+  await built({ brief: sampleBrief() });
+  live.receive({ type: "session.output_audio.delta", delta: voiced }); // "Connecting you to Sam…"
+  from = media(twilio).length;
+  quietFor(t, 1_500);
+  assert.equal(sockets.length, 2, "the call switched voices");
+  const gap = media(twilio).slice(from);
+  assert.ok(gap.length > 0 && gap.some((payload) => payload !== silent), "typing fills the switch");
+
+  const demo = sockets[1];
+  openSession(demo, "live_demo");
+  demo.receive({ type: "session.output_audio.delta", delta: silent });
+  assert.deepEqual(twilio.sent.slice(-2).map((message) => message.event), ["clear", "media"], "queued typing is dropped, so the agent isn't delayed");
+  demo.receive({ type: "session.output_audio.delta", delta: voiced }); // "Thanks for calling Joe's Coffee…"
+  quietFor(t, 2_000);
+  from = media(twilio).length;
+  stream(t, demo, 200);
+  assert.ok(media(twilio).slice(from).every((payload) => payload === silent), "typing stops once the demo agent speaks");
+});
+
+test("typing stops if the demo can't be built, and the silent-line hang-up waits for the build", async (t) => {
+  const { live, twilio, built } = await buildingDemo(t);
+  quietFor(t, 45_000);
+  assert.equal(twilio.readyState, 1, "a long build isn't mistaken for a dead line");
+  assert.ok(media(twilio).some((payload) => payload !== silent));
+  await built({ thin: true });
+  assert.equal(JSON.parse(live.ofType("response.item.create").at(-1).item.output).thin, true);
+  const from = media(twilio).length;
+  quietFor(t, 1_000);
+  stream(t, live, 200);
+  assert.ok(media(twilio).slice(from).every((payload) => payload === silent));
+});
+
+test("DEMO_HOLD_SOUND=false keeps the line as it is while a demo builds", async (t) => {
+  const { live, twilio } = await buildingDemo(t, { DEMO_HOLD_SOUND: "false" });
+  quietFor(t, 2_000);
+  stream(t, live, 400);
+  assert.ok(media(twilio).slice(1).every((payload) => payload === silent));
+});
+
 test("hanging up mid-demo ends the demo so later texts go to Mia", async (t) => {
   const { twilio, sockets, demos } = await intoDemo(t);
   quietFor(t, 7_000);
