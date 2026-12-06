@@ -74,3 +74,11 @@ Added:
 - **Hidden caller IDs:** they share one limit, and get no demos and no memory. Previously every withheld caller shared one memory slot, so one anonymous caller's conversation could have been shown to Mia on the next anonymous call.
 
 Site-wide caps are checked before personal ones, so they never use up someone's own allowance. 77 server tests pass, 6 of them new (limits, hidden callers, daily caps for calls, texts, demos and the browser). The limits are in memory; the OpenAI project budget and Twilio usage triggers are the account-level backstop (INTEGRATIONS.md, cut-over step 8).
+
+## Live deployment
+
+On 5 December 2026 the server went live on Render's free plan at https://moowo-mia.onrender.com, and the number's Voice webhook was moved there from ElevenLabs.
+
+- **Real calls work through Twilio and GPT-Live.** The first calls hung up after 1–2 seconds because the key on Render was wrong. GPT-Live refused it (401) and the bridge closed the call. With the right key, calls connect.
+- **Business demo on a real call:** hims.com sits behind a Cloudflare challenge, so the crawler couldn't read it. Demos for sites like that now use a web search limited to the business's own domain (PR #13).
+- **Texts:** carriers blocked Mia's replies until the A2P 10DLC campaign was approved on 6 December 2026. Real texts still need the Render settings and the messaging webhook (INTEGRATIONS.md, cut-over steps 2 and 3), then the outside-phone test in step 4.
