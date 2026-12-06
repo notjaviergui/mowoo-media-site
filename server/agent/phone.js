@@ -10,6 +10,7 @@ import {
   greetingInput,
   instructionsFor,
   postDemoInput,
+  TEXT_CONSENT_SCRIPT,
 } from "./prompt.js";
 import { toSms } from "./sms.js";
 import { canText, firstText, isHiddenCaller, maskNumber } from "./twilio.js";
@@ -266,15 +267,16 @@ export function bridgeCall({
 
   // A new turn began, so the one before it is complete.
   function turnStarted(role) {
-    if (mode === "mia" && role === "assistant") checkConsent();
+    if (role === "assistant") checkConsent(); // Mia, or the demo agent, may have read the consent script
     if (mode === "demo" && role === "user") countDemoTurn();
   }
 
   // Mia reads the consent script; the caller's next turn is their answer. Only a clear yes counts.
-  // Checked when Mia starts her next turn, or as the call leaves her (the answer is then the last turn).
-  function checkConsent({ leaving = false } = {}) {
+  // Checked when the agent starts its next turn, or before that when the answer is the last turn
+  // (the call leaving Mia, or the demo agent sending a text straight after their yes).
+  function checkConsent({ answered = false } = {}) {
     const turns = transcript.filter((entry) => entry.segment === segment);
-    let i = turns.length - (leaving ? 1 : 2);
+    let i = turns.length - (answered ? 1 : 2);
     const answer = [];
     for (; i >= 0 && turns[i].role === "user"; i -= 1) answer.unshift(turns[i].text);
     if (i < 0 || !answer.length || !CONSENT_ASK.test(turns[i].text)) return;
@@ -562,7 +564,7 @@ export function bridgeCall({
     // she was saying (the texting question, say) and hear their answer; the switch waits for her
     // hand-over line ("I'm connecting you to Sam now").
     switchWhenReady(prepareNext(session, "demo"), { graceMs: 40_000, maxMs: 60_000, heard: handedOver }, (entry) => {
-      checkConsent({ leaving: true }); // a yes said just as Mia hands over still counts
+      checkConsent({ answered: true }); // a yes said just as Mia hands over still counts
       handOver = null;
       // The demo session was opened before they finished telling Mia about the business.
       const latest = ownerNotes();
@@ -670,8 +672,13 @@ export function bridgeCall({
   // it, and only sends it once the caller has said yes to texts on this call.
   async function sendDemoText(args) {
     if (mode !== "demo" || !demo) return { ok: false, reason: "The demo has ended." };
+    if (!textConsent) checkConsent({ answered: true }); // their yes may not have started a new turn yet
     if (!textConsent) {
-      return { ok: false, reason: "They haven't agreed to texts on this call, so nothing was sent. Say you can't text them during this demo, and carry on." };
+      return {
+        ok: false,
+        needs_consent: true,
+        reason: `They haven't agreed to texts on this call yet, so nothing was sent. Read them this consent script word for word, then wait for their answer: "${TEXT_CONSENT_SCRIPT}" If they clearly say yes, call send_demo_text again. If not, carry on without texting.`,
+      };
     }
     const blocked = textBlocked();
     if (blocked) return blocked;

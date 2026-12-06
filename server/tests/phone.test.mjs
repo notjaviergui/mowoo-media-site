@@ -589,11 +589,34 @@ test("without a yes to texts, the demo agent's texts are refused and Mia asks be
   demo.receive(toolCall("send_demo_text", demoTextArgs("confirmation", { details: "Table for 2" })));
   await flush();
   assert.equal(outputOf(demo).ok, false);
-  assert.match(outputOf(demo).reason, /haven't agreed to texts/);
+  assert.equal(outputOf(demo).needs_consent, true);
+  assert.ok(outputOf(demo).reason.includes(TEXT_CONSENT_SCRIPT), "the agent is given the script to read");
   assert.equal(texts.length, 0);
   said(demo, "user", "No thanks. End demo.", 5000);
   openSession(sockets[2], "live_3");
   assert.match(sockets[2].ofType("session.start")[0].session.input[0].content[0].text, /read the text consent script first/);
+});
+
+test("the demo agent can read the consent script itself, and texts the payment link on a yes", async (t) => {
+  const payments = fakePayments();
+  const { demo, texts } = await demoLive(t, { payments });
+  said(demo, "user", "Can I pay for the cake now?", 2000);
+  demo.receive(toolCall("send_demo_text", demoTextArgs("payment_link", { item: "Cake" })));
+  await flush();
+  assert.equal(outputOf(demo).needs_consent, true);
+  said(demo, "assistant", `Sure. ${TEXT_CONSENT_SCRIPT}`, 4000);
+  said(demo, "user", "Yes, go ahead.", 12_000);
+  demo.receive(toolCall("send_demo_text", demoTextArgs("payment_link", { item: "Cake" }))); // before it speaks again
+  await flush();
+  assert.equal(outputOf(demo).ok, true);
+  assert.match(texts[0].body, /pay for Cake \(\$1\.00 sample deposit\) here: https:\/\/buy\.stripe\.com\/test_1/);
+});
+
+test("demo agents offer to text a payment link, with the sample deposit when no price is stated", () => {
+  const session = demoSession(testConfig(), { brief: sampleBrief(), website: "joescoffee.com" }, { paymentLinks: true });
+  assert.match(session.instructions, /If you'd like to pay now, I can text you a secure payment link\./);
+  assert.match(session.instructions, /\$1\.00 sample deposit[^.]*never make up a price or wait for the team to price it/);
+  assert.match(session.delegation.responses.instructions, /never refuse or defer a payment link because of the price/);
 });
 
 test("a 'no' to the consent script doesn't count as a yes", async (t) => {
