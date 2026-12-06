@@ -6,6 +6,7 @@ import NavBar from "./NavBar";
 import Footer from "./Footer";
 import MomentumScroll from "./MomentumScroll";
 import BrandIntro, { shouldShowIntro } from "./BrandIntro";
+import ScrollProgress from "./ScrollProgress";
 export default function Layout({ children }) {
   const { pathname, hash } = useLocation();
   const contactPage = ["/book-demo", "/WorkUs", "/contact"].includes(pathname);
@@ -54,6 +55,7 @@ export default function Layout({ children }) {
         {children}
       </main>
       {!contactPage && <Footer />}
+      <ScrollProgress />
       </div>
     </>
   );
