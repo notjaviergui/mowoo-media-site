@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import { createBriefMaker } from "./agent/brief.js";
+import { createConsentLog } from "./agent/consent.js";
 import { mediaStreamUrl, originAllowed, twilioReady } from "./agent/config.js";
 import { createDemoService, createDemoStore } from "./agent/demos.js";
 import { createRateLimiter, createSlots, takeAll } from "./agent/limits.js";
@@ -28,6 +29,8 @@ export function createApp(config, overrides = {}) {
   const log = overrides.log ?? console;
   const threads = overrides.threads ?? createThreadStore();
   const optedOut = overrides.optedOut ?? new Set();
+  // Proof of each yes or no to the text consent script on calls, and of STOP/START by text.
+  const consentLog = overrides.consentLog ?? createConsentLog({ log });
   const registry = overrides.registry ?? createCallRegistry();
   const phoneSlots = overrides.phoneSlots ?? createSlots(config.maxConcurrentCalls);
   const sendSms = overrides.sendSms ?? createSmsSender(config, { log });
@@ -81,6 +84,7 @@ export function createApp(config, overrides = {}) {
       demos,
       payments,
       liveCalls,
+      consentLog,
       log,
     });
 
@@ -177,9 +181,9 @@ export function createApp(config, overrides = {}) {
   // Incoming text: acknowledge Twilio at once, then reply through the REST API.
   app.post("/twilio/sms", twilioForm, signed, (req, res) => {
     res.type("text/xml").send(emptyMessagingTwiml());
-    const { From: from, Body: body, NumMedia: numMedia } = req.body;
+    const { From: from, To: to, Body: body, NumMedia: numMedia, MessageSid: messageSid } = req.body;
     sms
-      .handleInbound({ from, body, numMedia })
+      .handleInbound({ from, to, body, numMedia, messageSid })
       .then((result) => log.info?.(`[sms] ${maskNumber(from)}: ${result}`))
       .catch((error) => log.error?.(`[sms] ${error.message}`));
   });
@@ -196,6 +200,7 @@ export function createApp(config, overrides = {}) {
       demos,
       payments,
       liveCalls,
+      consentLog,
       connect: overrides.connectRealtime,
       log,
     });
