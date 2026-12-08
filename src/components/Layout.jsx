@@ -7,6 +7,7 @@ import Footer from "./Footer";
 import MomentumScroll from "./MomentumScroll";
 import BrandIntro, { shouldShowIntro } from "./BrandIntro";
 import ScrollProgress from "./ScrollProgress";
+import { findCaseStudy } from "../data/caseStudies.mjs";
 export default function Layout({ children }) {
   const { pathname, hash } = useLocation();
   const contactPage = ["/book-demo", "/WorkUs", "/contact"].includes(pathname);
@@ -37,7 +38,8 @@ export default function Layout({ children }) {
       "/terms": "SMS terms",
       "/sms-consent": "SMS consent",
     };
-    document.title = `${titles[pathname] || "Performance content & automation"} | Moowo Media`;
+    const study = pathname.startsWith("/work/") && findCaseStudy(pathname.slice(6));
+    document.title = `${study ? `${study.client} case study` : titles[pathname] || "Performance content & automation"} | Moowo Media`;
   }, [pathname, hash]);
   return (
     <>
