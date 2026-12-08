@@ -2,7 +2,7 @@ import React from "react";
 import CountUp from "./CountUp";
 
 // A frosted (light) or lime (accent) result tile: trend arrow, label, then the number.
-export default function MetricTile({ label, value, tone = "light", size = "card" }) {
+export default function MetricTile({ label, value, tone = "light", size = "card", settle = false }) {
   const falling = value.startsWith("−") || value.startsWith("-");
   return (
     <div className={`metric-tile metric-tile-${tone} metric-tile-${size}`}>
@@ -13,7 +13,7 @@ export default function MetricTile({ label, value, tone = "light", size = "card"
       </svg>
       <p className="metric-tile-text">
         <span className="metric-tile-label">{label}</span>
-        <CountUp className="metric-tile-value" value={value} />
+        <CountUp className="metric-tile-value" value={value} settle={settle} />
       </p>
     </div>
   );
