@@ -21,6 +21,11 @@ import Newsletter from "./pages/Newsletter";
 import JoinUs from "./pages/JoinUs";
 import ClientsPortal from "./pages/ClientsPortal";
 import { Privacy, SmsConsent, SmsTerms } from "./pages/Legal";
+import { stripTrailingSlash } from "./lib/trailingSlash.mjs";
+
+// Direct visits to a route folder arrive with a trailing slash; route the clean path.
+const { pathname, search, hash } = window.location;
+if (stripTrailingSlash(pathname) !== pathname) window.history.replaceState(window.history.state, "", stripTrailingSlash(pathname) + search + hash);
 
 // Legal pages (also built as real files by the build script, so their links return 200).
 const legalPages = [
