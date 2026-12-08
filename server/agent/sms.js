@@ -1,3 +1,4 @@
+import { keywordRecord } from "./consent.js";
 import { endDemoTool, hostOf, makeDemoText, MAX_DEMO_TEXTS, sendDemoTextTool, startDemoTool } from "./demos.js";
 import { demoInstructions, instructionsFor } from "./prompt.js";
 import { canText, firstText, maskNumber } from "./twilio.js";
@@ -113,6 +114,7 @@ export function createSmsAgent({
   demos = null, // createDemoService(): business demos by text
   payments = null, // createPaymentLinks(): test-mode links the demo agent can text
   liveCalls = null, // Map of number → call in progress, so texts sent mid-call reach Mia there
+  consentLog = null, // createConsentLog(): a record of each STOP or START
   log = console,
   workingAfterMs = 1200,
   timers = globalThis,
@@ -223,17 +225,27 @@ export function createSmsAgent({
 
   return {
     // Returns what happened, for logs and tests. Never throws.
-    async handleInbound({ from, body = "", numMedia = 0 }) {
+    async handleInbound({ from, to, body = "", numMedia = 0, messageSid }) {
       const words = body.trim();
       const keyword = words.toUpperCase();
+      // Kept as proof alongside the consent records (in the background; never delays a reply).
+      const note = (optedIn) => {
+        try {
+          consentLog?.record(keywordRecord({ from, to: to ?? config.agentNumber, keyword, messageSid, optedIn }));
+        } catch (error) {
+          log.error?.(`[sms] consent record failed: ${error.message}`);
+        }
+      };
       if (OPT_OUT.has(keyword)) {
         optedOut.add(from);
         threads.clear(from);
         demos?.store.delete(from);
+        note(false);
         return "opted_out";
       }
       if (OPT_IN.has(keyword)) {
         optedOut.delete(from);
+        note(true);
         return "opted_in";
       }
       if (HELP.has(keyword)) return "help";

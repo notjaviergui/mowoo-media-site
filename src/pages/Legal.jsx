@@ -98,6 +98,7 @@ export function Privacy() {
           Stripe makes the test payment links a demo assistant can text you. They run in Stripe’s test mode, so no
           payment can be taken, and Stripe receives only the item name and amount.
         </li>
+        <li>Render hosts the server that runs Mia, including its logs.</li>
         <li>GitHub hosts this website.</li>
       </ul>
       <p>Each processes information under its own terms and privacy policy.</p>
@@ -111,8 +112,15 @@ export function Privacy() {
         </li>
         <li>Business demo information and the demo conversation are deleted 30 minutes after the demo is created.</li>
         <li>
+          Consent records: when you answer Mia’s question about texting you on a call, we keep a record of your answer
+          (the time, your number and ours, the call’s ID, the question as it was read and your reply). We also record
+          when you text STOP or START. We keep these as proof of what you agreed to, which phone carriers and the law
+          can ask us to show, for up to four years, then delete them. They aren’t used for anything else and aren’t
+          part of Mia’s memory. We never record the audio of calls.
+        </li>
+        <li>
           Twilio keeps records of calls and messages, such as numbers, times and message content, under its own
-          retention policies. Our server logs show only partly hidden phone numbers.
+          retention policies. Apart from consent records, our server logs show only partly hidden phone numbers.
         </li>
         <li>Form submissions and emails stay in our inbox for as long as we need them to work with you.</li>
       </ul>
@@ -120,7 +128,8 @@ export function Privacy() {
       <h2>Your choices</h2>
       <p>
         Reply STOP to any text to stop receiving them, and START to resume. To ask what we hold about you, or to have it
-        corrected or deleted, email <Mail />.
+        corrected or deleted, email <Mail />. We may keep consent records after a deletion request, since they show
+        what you agreed to.
       </p>
 
       <h2>Children</h2>

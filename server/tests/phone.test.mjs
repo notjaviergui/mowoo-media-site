@@ -804,3 +804,16 @@ test("helpers", () => {
   clock = 20;
   assert.equal(registry.claim(stale), null, "tokens expire");
 });
+
+test("Mia knows Moowo's packages, starting prices and clients, without promising results", () => {
+  const { instructions, delegation } = phoneSession(testConfig());
+  for (const text of [instructions, delegation.responses.instructions]) {
+    assert.match(text, /Brand Studio, \$5,000 a month/);
+    assert.match(text, /Content Engine, \$8,000 a month/);
+    assert.match(text, /Growth Partnership, \$12,000 a month/);
+    assert.match(text, /Two-month minimum/);
+    assert.match(text, /Blue North Medical Group and Cherylxxw/);
+    assert.match(text, /never promise it/);
+  }
+  assert.match(delegation.responses.instructions, /Prices only as stated in the approved knowledge/);
+});

@@ -89,10 +89,10 @@ test("an incoming text is acknowledged at once and handed to Mia", async (t) => 
     sms: { handleInbound: async (message) => inbound.push(message) && "replied" },
   });
   const base = await serve(t, app);
-  const response = await fetch(`${base}/twilio/sms`, signed("/twilio/sms", { From: "+13055550123", Body: "Hi Mia", NumMedia: "0" }));
+  const response = await fetch(`${base}/twilio/sms`, signed("/twilio/sms", { From: "+13055550123", To: "+17864630490", Body: "Hi Mia", NumMedia: "0", MessageSid: "SM1" }));
   assert.equal(response.status, 200);
   assert.match(await response.text(), /<Response\/>/);
-  assert.deepEqual(inbound, [{ from: "+13055550123", body: "Hi Mia", numMedia: "0" }]);
+  assert.deepEqual(inbound, [{ from: "+13055550123", to: "+17864630490", body: "Hi Mia", numMedia: "0", messageSid: "SM1" }]);
 });
 
 test("health check reports configuration without exposing secrets", async (t) => {

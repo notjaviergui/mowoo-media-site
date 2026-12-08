@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
 import { createHoldAudio, MULAW_TO_LINEAR } from "./audio.js";
+import { callConsentRecord } from "./consent.js";
 import { endDemoTool, makeDemoText, MAX_DEMO_TEXTS, sendDemoTextTool, startDemoTool } from "./demos.js";
 import {
   delegateInstructions,
@@ -112,6 +113,8 @@ export function demoSession(config, demo, { ownerNotes = "", paymentLinks = fals
   };
 }
 
+const flat = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
+
 // μ-law is one byte per sample at 8 kHz.
 const audioMs = (base64) => Buffer.byteLength(base64 ?? "", "base64") / 8;
 
@@ -170,6 +173,7 @@ export function bridgeCall({
   demos = null, // createDemoService(): "try an agent for your business"
   payments = null, // createPaymentLinks(): Stripe test-mode links for demo texts
   liveCalls = null, // Map of number → this call, so texts sent mid-call reach it
+  consentLog = null, // createConsentLog(): stored proof of each yes or no to the consent script
   connect = () => connectLive(config),
   log = console,
   timers = { setTimeout, clearTimeout, setInterval, clearInterval },
@@ -200,6 +204,7 @@ export function bridgeCall({
   let demoTextsSent = 0;
   let bookingSent = false;
   let textConsent = false; // the caller said yes to the consent script on this call
+  const consentLogged = new Map(); // consent-script turn → the decision recorded for it
   let hold = null; // { audio, cancel } while the caller hears typing
   let lastAudioAt = 0; // when the current session last streamed audio
   let heldUntil = 0; // how far ahead typing alone has been queued at Twilio
@@ -236,7 +241,8 @@ export function bridgeCall({
     if (same(last)) last.text += delta;
     else if (last && same(previous) && startMs < last.startMs) previous.text += delta;
     else {
-      transcript.push({ role, text: delta, channel: mode === "demo" ? "demo" : "call", startMs, segment });
+      const speaker = mode === "demo" && demo ? `demo agent ${demo.brief.agentName} (${demo.brief.businessName})` : "Mia";
+      transcript.push({ role, text: delta, channel: mode === "demo" ? "demo" : "call", startMs, segment, speaker });
       turnStarted(role);
     }
 
@@ -284,6 +290,42 @@ export function bridgeCall({
     const agreed = YES.test(said) && !NO.test(said);
     if (agreed !== textConsent) log.info?.(`[call] ${maskNumber(call.from)} ${agreed ? "agreed to" : "declined"} texts`);
     textConsent = agreed;
+    recordConsent(turns[i], said, agreed ? "yes" : "no");
+  }
+
+  // Stored proof of the decision (written in the background; a failed write never affects the call).
+  // Hidden caller IDs can't be texted, so there is nothing to record for them.
+  function recordConsent(ask, answerText, decision, source = "transcript") {
+    if (!consentLog || !known() || consentLogged.get(ask) === decision) return;
+    consentLogged.set(ask, decision);
+    try {
+      consentLog.record(
+        callConsentRecord({
+          call,
+          decision,
+          agent: ask?.speaker ?? "Mia",
+          askedText: flat(ask?.text),
+          answerText: flat(answerText),
+          source,
+        }),
+      );
+    } catch (error) {
+      log.error?.(`[call] consent record failed: ${error.message}`);
+    }
+  }
+
+  // A text went out (the backend judged they said yes) without the server hearing a yes: record it
+  // with the latest consent question and what the caller said after it.
+  function recordConsentFromText() {
+    if (textConsent) return;
+    let i = transcript.length - 1;
+    while (i >= 0 && !(transcript[i].role === "assistant" && CONSENT_ASK.test(transcript[i].text))) i -= 1;
+    const answer = transcript
+      .slice(i + 1)
+      .filter((entry) => entry.role === "user")
+      .map((entry) => entry.text)
+      .join(" ");
+    recordConsent(i >= 0 ? transcript[i] : null, answer, "yes", "text_sent");
   }
 
   // After DEMO_MAX_TURNS, the demo agent answers this last question and hands back to Mia.
@@ -642,6 +684,7 @@ export function bridgeCall({
     try {
       const result = await text(body);
       miaTexts += 1;
+      recordConsentFromText();
       textConsent = true; // Mia only texts after a yes to the consent script.
       return result;
     } catch (error) {
@@ -659,6 +702,7 @@ export function bridgeCall({
     try {
       bookingSent = true;
       const result = await text(`Book a 15-min call with Moowo: ${config.bookingUrl} – Mia`);
+      recordConsentFromText();
       textConsent = true;
       return result;
     } catch (error) {
