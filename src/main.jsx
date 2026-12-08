@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Routes, Route, Link } from "react-router-dom";
+import "@fontsource/inter/latin-300.css";
 import "@fontsource/inter/latin-400.css";
 import "@fontsource/inter/latin-500.css";
 import "@fontsource/inter/latin-700.css";
@@ -8,10 +9,12 @@ import "@fontsource/syne/latin-700.css";
 import "@fontsource/syne/latin-800.css";
 import "./index.css";
 import "./editorial.css";
+import "./case-studies.css";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
 import Services from "./pages/Services";
 import Clients from "./pages/Clients";
+import CaseStudy from "./pages/CaseStudy";
 import Us from "./pages/Us";
 import WorkUs from "./pages/WorkUs";
 import Newsletter from "./pages/Newsletter";
@@ -71,6 +74,14 @@ ReactDOM.createRoot(document.getElementById("root")).render(
           element={
             <Layout>
               <Clients />
+            </Layout>
+          }
+        />
+        <Route
+          path="/work/:slug"
+          element={
+            <Layout>
+              <CaseStudy />
             </Layout>
           }
         />

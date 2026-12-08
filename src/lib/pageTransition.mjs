@@ -6,7 +6,7 @@ export function pageTransition(pathname) {
   if (pathname === "/") return "tide";
   if (["/book-demo", "/WorkUs", "/contact"].includes(pathname)) return "bloom";
   if (pathname === "/services" || pathname.startsWith("/components/services/")) return "wave";
-  if (pathname === "/pages/clients") return "melt";
+  if (pathname === "/pages/clients" || pathname.startsWith("/work/")) return "melt";
   if (["/pages/us", "/about"].includes(pathname)) return "bubble";
   if (pathname === "/pages/newsletter") return "swell";
   if (pathname === "/pages/join-us") return "fizz";
