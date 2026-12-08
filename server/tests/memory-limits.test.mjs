@@ -73,6 +73,10 @@ test("each channel gets the shared persona plus its own notes and history", () =
   assert.match(phone, /Channel: phone call/);
   assert.match(phone, /Them \(text\): Do you do TikTok\?/);
   assert.match(instructionsFor("sms"), /under 300 characters/);
+  for (const channel of ["sms", "phone"]) {
+    assert.match(instructionsFor(channel), /Stripe test payment links are something the business demo shows/);
+    assert.match(instructionsFor(channel), /don't send them to email/);
+  }
   assert.match(instructionsFor("web"), /cannot send texts/);
   assert.throws(() => instructionsFor("fax"));
   assert.match(greetingInput(false).content[0].text, /Hi, this is Mia/);

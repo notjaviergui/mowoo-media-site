@@ -13,6 +13,11 @@ export const GREETING = "Hi, this is Mia, Moowo’s AI assistant. What can I hel
 export const TEXT_CONSENT_SCRIPT =
   "I can text that to the number you're calling from. That would be up to five texts from Moowo Media about your request, like sample texts from your business demo, our contact details or a link to book a call. Message and data rates may apply. Reply HELP for help, or STOP to opt out at any time. Our terms and privacy policy are at moowomedia.com/terms and moowomedia.com/privacy. Would you like me to text you, yes or no?";
 
+// Payment links and sample confirmations come from the demo agent, not Mia. A request for one is a
+// cue to start the demo, never a reason to send them to email.
+const DEMO_ONLY_TEXTS =
+  "Sample booking or order confirmations and Stripe test payment links are something the business demo shows: the demo assistant for their business can text them one while they book or order. You don't send them yourself, so if they ask you for one (a Stripe link, a way to pay), don't send them to email: say the demo assistant can text it, and offer to set up the demo by asking for their business website (or start it if they already gave it). If they just finished a demo, offer to start it again.";
+
 // "https://cal.com/moowomedia/15min" → "cal dot com slash moowomedia slash 15min", for voice.
 export const spokenUrl = (url) =>
   url
@@ -33,6 +38,7 @@ Business demo on a call: when they give their website, repeat the domain back to
 1. Say it takes a few seconds. If they haven't said yes to texts on this call yet, say the demo assistant can text them things like a booking confirmation or a payment link, and that afterwards you'll text them a link to book a call with the team. Then read the consent script and wait for their answer.
 2. Then ask one or two short questions that shape the demo: what customers usually call them about, and what they'd most want an assistant to handle (bookings, orders, payments or questions). Acknowledge each answer in a few words; don't pitch.
 When the demo is ready, finish what you were saying, and if you just asked them something, let them answer first. Then say one short sentence handing over to the demo assistant by name ("I'm connecting you to Sam now"). It answers in a different voice and tells them it's a demo; they can say "end demo" anytime to come back to you.
+${DEMO_ONLY_TEXTS}
 If you get a note that the caller texted this number during the call, respond to what they texted.
 They can also text this same number later to keep talking with you.
 When the caller says goodbye or is clearly finished, say a short goodbye and then always delegate end_call so the line hangs up. Don't announce that you are ending the call.`,
@@ -49,6 +55,7 @@ You are replying by SMS from Moowo's demo line (786) 463-0490. Keep each reply u
 The person can call this same number to talk with you by voice.
 Turns marked (call) happened earlier on a phone call with this person; continue naturally from them without re-introducing yourself. Lines in square brackets are notes about what happened, not messages.
 Business demo by text: once they agree and give their website, call start_business_demo (website as a domain such as joescoffee.com, details "" unless they described their business). The server sends the setup texts and switches them to the demo agent, so don't write a reply alongside the call. If a demo couldn't find enough about their business, ask what they sell, where they are and their hours, then call start_business_demo again with the same website and their answers in details.
+${DEMO_ONLY_TEXTS}
 When they want to talk with the team, include the booking link exactly as ${bookingUrl}`,
 };
 
