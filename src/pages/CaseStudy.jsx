@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { caseStudies, findCaseStudy, projectFor } from "../data/caseStudies.mjs";
 import { CaseCardFront } from "../components/case-study/CaseCard";
 import MetricTile from "../components/case-study/MetricTile";
+import CountUp from "../components/case-study/CountUp";
 import CaseChart from "../components/case-study/CaseChart";
 import { RevealText } from "../components/Reveal";
 import CTA from "../components/CTA";
@@ -55,7 +56,7 @@ export default function CaseStudy() {
         ))}
         {study.stats.map((stat, index) => (
           <Rise key={stat.label} className="cs-stat" delay={.16 + index * .08}>
-            <p><span>{stat.label}</span><strong>{stat.value}</strong><small>{stat.note}</small></p>
+            <p><span>{stat.label}</span><CountUp value={stat.value} /><small>{stat.note}</small></p>
           </Rise>
         ))}
       </section>

@@ -82,6 +82,23 @@ export default function CaseChart({ chart }) {
     event.preventDefault();
   }
 
+  // Each average is labelled at the start of its period, or at the end when a column there
+  // reaches up into the label (as when a cost falls, so the first months sit above the average).
+  const periods = {
+    before: { from: 0, to: startIndex, x1: margin.left + 4, x2: boundary - 6 },
+    after: { from: startIndex, to: points.length, x1: boundary + 6, x2: width - margin.right - 4 },
+  };
+  const averageText = period => `Avg ${valueText(averages[period])}`;
+  function labelBlocked(period, atEnd) {
+    const { from, to, x1, x2 } = periods[period];
+    const labelWidth = averageText(period).length * 6.6;
+    const left = atEnd ? x2 - 2 - labelWidth : x1 + 2;
+    return values.some((value, index) => index >= from && index < to
+      && x(index) + barWidth / 2 > left && x(index) - barWidth / 2 < left + labelWidth
+      && y(value) < y(averages[period]) - 4);
+  }
+  const labelAtEnd = Object.fromEntries(Object.keys(periods).map(period => [period, labelBlocked(period, false) && !labelBlocked(period, true)]));
+
   const coords = points.map((point, index) => [x(index), y(point.value)]);
   // The line changes colour, and the wash begins, exactly at the "Moowo starts" marker.
   const handover = [boundary, (coords[startIndex - 1][1] + coords[startIndex][1]) / 2];
@@ -151,13 +168,14 @@ export default function CaseChart({ chart }) {
                 transition={{ duration: .7, delay: index * .04, ease }}
               />
             ))}
-            {kind === "columns" && [["before", margin.left + 4, boundary - 6], ["after", boundary + 6, width - margin.right - 4]].map(([period, x1, x2]) => (
+            {kind === "columns" && Object.entries(periods).map(([period, { x1, x2 }]) => (
               <motion.g key={period} initial={reduced ? false : { opacity: 0 }} animate={{ opacity: drawn ? 1 : 0 }} transition={{ duration: .5, delay: .75 }}>
                 <line className="cs-average" x1={x1} x2={x2} y1={y(averages[period])} y2={y(averages[period])} />
-                <text className="cs-average-label" x={x1 + 2} y={y(averages[period]) - 7}>Avg {valueText(averages[period])}</text>
+                <text className="cs-average-label" x={labelAtEnd[period] ? x2 - 2 : x1 + 2} y={y(averages[period]) - 7} textAnchor={labelAtEnd[period] ? "end" : "start"}>{averageText(period)}</text>
               </motion.g>
             ))}
-            {kind === "columns" && (
+            {/* The latest value, unless the average label has moved over that column. */}
+            {kind === "columns" && !labelAtEnd.after && (
               <motion.text className="cs-value" x={x(points.length - 1)} y={y(values.at(-1)) - 8} textAnchor="middle" initial={reduced ? false : { opacity: 0 }} animate={{ opacity: drawn ? 1 : 0 }} transition={{ delay: 1 }}>{valueText(values.at(-1))}</motion.text>
             )}
 

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { AnimatePresence } from "framer-motion";
 import { caseStudies, projectFor } from "../../data/caseStudies.mjs";
 import { RevealHeading, RevealText } from "../Reveal";
 import CaseCard from "./CaseCard";
@@ -26,7 +27,9 @@ export default function CaseStudyGrid() {
         {filters.map(label => <button key={label} type="button" aria-pressed={filter === label} onClick={() => setFilter(label)}>{label}</button>)}
       </div>
       <div className="case-studies-grid">
-        {shown.map((study, index) => <CaseCard key={study.slug} study={study} index={index} />)}
+        <AnimatePresence mode="popLayout">
+          {shown.map((study, index) => <CaseCard key={study.slug} study={study} index={index} />)}
+        </AnimatePresence>
       </div>
     </section>
   );

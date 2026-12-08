@@ -31,7 +31,7 @@ test("case studies are complete", () => {
     assert.match(study.slug, /^[a-z0-9]+(-[a-z0-9]+)*$/, study.slug);
     assert.equal(findCaseStudy(study.slug), study);
     assert.equal(study.highlights.length, 2, study.client);
-    assert.deepEqual(study.highlights.map(highlight => highlight.tone), ["blue", "green"], study.client);
+    assert.deepEqual(study.highlights.map(highlight => highlight.tone), ["light", "accent"], study.client);
     assert.equal(study.charts.length, 2, study.client);
     assert.ok(study.whatWeDid.length >= 1 && study.stats.length === 2 && study.deliverables.length, study.client);
     assert.ok(["cover", "top", "logo"].includes(study.card.fit), study.client);

@@ -33,8 +33,8 @@ export const caseStudies = [
     period: "Jun – Nov 2026",
     card: { fit: "cover", position: "50% 30%" },
     highlights: [
-      { label: "Short-form content", value: "+20%", tone: "blue" },
-      { label: "New patient leads", value: "+26%", tone: "green" },
+      { label: "Short-form content", value: "+20%", tone: "light" },
+      { label: "New patient leads", value: "+26%", tone: "accent" },
     ],
     summary: "Turning medical expertise into short videos people actually watch.",
     whatWeDid: [
@@ -62,8 +62,8 @@ export const caseStudies = [
     period: "May – Oct 2026",
     card: { fit: "cover", position: "50% 25%" },
     highlights: [
-      { label: "Monthly clip views", value: "+164%", tone: "blue" },
-      { label: "New followers", value: "+38%", tone: "green" },
+      { label: "Monthly clip views", value: "+164%", tone: "light" },
+      { label: "New followers", value: "+38%", tone: "accent" },
     ],
     summary: "Turning hours of live stream into clips that travel.",
     whatWeDid: [
@@ -85,14 +85,72 @@ export const caseStudies = [
     deliverables: ["Stream clipping", "Vertical editing and captions", "Sound design"],
   },
   {
+    slug: "serenity-med-spa",
+    client: "Serenity Med Spa",
+    placeholder: true,
+    period: "Jun – Nov 2026",
+    card: { fit: "cover", position: "52% 50%" },
+    highlights: [
+      { label: "Booked consultations", value: "+47%", tone: "light" },
+      { label: "Cost per booking", value: "−32%", tone: "accent" },
+    ],
+    summary: "UGC and ads that made a local med spa the first name people book.",
+    whatWeDid: [
+      "Filmed UGC-style videos with staff and clients",
+      "Ran Meta and TikTok ads for IV therapy and fillers",
+      "Tested new hooks and offers every two weeks",
+    ],
+    challenge: "Serenity had great reviews but relied on word of mouth. Its ads used polished stock photos that looked like every other med spa, and the cost of each booking kept climbing.",
+    approach: "We swapped stock for UGC: short, honest videos of treatments, aftercare tips and client reactions, filmed on a phone. The strongest ones ran as Meta and TikTok ads, with fresh hooks and offers tested every two weeks.",
+    results: "Booked consultations rose 47% and the ad cost of each booking fell 32% over six months.",
+    stats: [
+      { label: "UGC videos", value: "42", note: "in six months" },
+      { label: "Ad variations", value: "64", note: "tested on Meta and TikTok" },
+    ],
+    charts: [
+      { kind: "line", title: "Booked consultations", note: "Consultations booked per month", startIndex: 6, format: {}, points: monthly("2025-12", [58, 62, 55, 60, 64, 61, 72, 80, 86, 92, 98, 101]) },
+      { kind: "columns", title: "Cost per booking", note: "Ad spend for each booked consultation", startIndex: 6, format: { prefix: "$" }, points: monthly("2025-12", [52, 55, 50, 54, 57, 56, 44, 40, 37, 35, 33, 31]) },
+    ],
+    deliverables: ["UGC videos", "Meta and TikTok ads", "Hook and offer testing"],
+  },
+  {
+    slug: "ecobel-med-spa",
+    client: "Ecobel Med Spa",
+    placeholder: true,
+    period: "May – Oct 2026",
+    card: { fit: "cover", position: "62% 50%" },
+    highlights: [
+      { label: "New client bookings", value: "+38%", tone: "light" },
+      { label: "Return on ad spend", value: "+64%", tone: "accent" },
+    ],
+    summary: "Making a luxury med spa’s ads feel as personal as its treatments.",
+    whatWeDid: [
+      "Made UGC videos with injectors and clients",
+      "Built ad campaigns for injectables and facials",
+      "Matched each ad to its own booking page",
+    ],
+    challenge: "Ecobel’s feed was beautiful, but its ads didn’t convert. Polished promo graphics got likes, not bookings, and new clients were hard to tell apart from regulars in the numbers.",
+    approach: "We built the ads around UGC: injectors explaining treatments in their own words, and clients sharing how it felt. Each ad pointed to a booking page for that treatment, so we could see exactly what every video brought in.",
+    results: "New client bookings rose 38% and return on ad spend grew 64% in six months.",
+    stats: [
+      { label: "UGC videos", value: "36", note: "in six months" },
+      { label: "Booking pages", value: "8", note: "one for each treatment" },
+    ],
+    charts: [
+      { kind: "line", title: "New client bookings", note: "First-time clients booked per month", startIndex: 6, format: {}, points: monthly("2025-11", [84, 90, 80, 88, 92, 86, 104, 112, 118, 122, 126, 136]) },
+      { kind: "columns", title: "Return on ad spend", note: "Revenue for every $1 spent, per month", startIndex: 6, format: { decimals: 1, suffix: "×" }, points: monthly("2025-11", [2.1, 2.3, 2.0, 2.2, 2.4, 2.2, 3.0, 3.4, 3.6, 3.7, 3.8, 4.1]) },
+    ],
+    deliverables: ["UGC videos", "Meta, Instagram and TikTok ads", "Treatment booking pages"],
+  },
+  {
     slug: "inopera",
     client: "Inopera",
     placeholder: true,
     period: "Apr – Sep 2026",
     card: { fit: "cover", position: "45% 60%" },
     highlights: [
-      { label: "Click-through rate", value: "+41%", tone: "blue" },
-      { label: "Return on ad spend", value: "+58%", tone: "green" },
+      { label: "Click-through rate", value: "+41%", tone: "light" },
+      { label: "Return on ad spend", value: "+58%", tone: "accent" },
     ],
     summary: "Giving a pair of headphones a story beyond the spec sheet.",
     whatWeDid: [
@@ -120,8 +178,8 @@ export const caseStudies = [
     period: "Mar – Aug 2026",
     card: { fit: "top", background: "#3a0c0b" },
     highlights: [
-      { label: "Instagram reach", value: "+87%", tone: "blue" },
-      { label: "Reservations", value: "+31%", tone: "green" },
+      { label: "Instagram reach", value: "+87%", tone: "light" },
+      { label: "Reservations", value: "+31%", tone: "accent" },
     ],
     summary: "Bringing the character of a Peruvian kitchen into every post.",
     whatWeDid: [
@@ -149,8 +207,8 @@ export const caseStudies = [
     period: "May – Oct 2026",
     card: { fit: "logo", background: "#f7ead6" },
     highlights: [
-      { label: "Engagement rate", value: "+52%", tone: "blue" },
-      { label: "Online orders", value: "+36%", tone: "green" },
+      { label: "Engagement rate", value: "+52%", tone: "light" },
+      { label: "Online orders", value: "+36%", tone: "accent" },
     ],
     summary: "Making a playful identity instantly recognizable.",
     whatWeDid: [
@@ -178,8 +236,8 @@ export const caseStudies = [
     period: "Jun – Nov 2026",
     card: { fit: "logo", background: "#e9e2d7" },
     highlights: [
-      { label: "Website visits", value: "+63%", tone: "blue" },
-      { label: "Direct bookings", value: "+29%", tone: "green" },
+      { label: "Website visits", value: "+63%", tone: "light" },
+      { label: "Direct bookings", value: "+29%", tone: "accent" },
     ],
     summary: "Turning a sense of place into a reason to book direct.",
     whatWeDid: [
@@ -207,8 +265,8 @@ export const caseStudies = [
     period: "Apr – Sep 2026",
     card: { fit: "logo", background: "#e8dbef" },
     highlights: [
-      { label: "Quote requests", value: "+34%", tone: "blue" },
-      { label: "Returning customers", value: "+18%", tone: "green" },
+      { label: "Quote requests", value: "+34%", tone: "light" },
+      { label: "Returning customers", value: "+18%", tone: "accent" },
     ],
     summary: "One clear look across every step of renting.",
     whatWeDid: [
