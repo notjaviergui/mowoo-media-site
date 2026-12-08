@@ -18,6 +18,22 @@ export const projects = [
     ongoing: true,
   },
   {
+    title: "Serenity Med Spa",
+    category: "Ads & UGC",
+    image: "/images/Clients/serenity-treatment-room.webp",
+    alt: "A treatment room at Serenity Med Spa in Pooler, Georgia",
+    className: "project-serenity",
+    website: "https://serenitymedspaga.com",
+  },
+  {
+    title: "Ecobel Med Spa",
+    category: "Ads & UGC",
+    image: "/images/Clients/ecobel-treatment.jpg",
+    alt: "An injector treating a client at Ecobel Med Spa in Atlanta",
+    className: "project-ecobel",
+    website: "https://ecobelmedspa.com",
+  },
+  {
     title: "Inopera",
     category: "Product creative",
     image: "/images/inopera-creative.webp",

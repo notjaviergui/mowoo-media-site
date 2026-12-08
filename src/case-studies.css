@@ -1,16 +1,23 @@
 /* Case studies: the Our Work flip cards and the /work/:slug pages. Uses the editorial tokens. */
 
-/* Result tile: soft tint, trend arrow, label over a light, large number. */
-.metric-tile { container-type: inline-size; display: flex; align-items: center; gap: 14px; padding: 16px 18px 16px 20px; border-radius: 20px; color: #151813; -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); }
-.metric-tile-blue { background: linear-gradient(135deg, rgba(188, 206, 236, .88), rgba(210, 221, 241, .88)); }
-.metric-tile-green { background: linear-gradient(135deg, rgba(205, 223, 211, .9), rgba(223, 231, 225, .9)); }
+/* Result tile: paper or lime, trend arrow, label over a light, large number.
+   No backdrop-filter and no see-through fills: inside the turning card a blurred backdrop is
+   drawn as its own layer, which on iPhones can lag behind the turn, and without the blur the
+   captions burned into some client photos read through. Solid panels turn as one with the card. */
+.metric-tile { container-type: inline-size; display: flex; align-items: center; gap: 14px; padding: 16px 18px 16px 20px; border: 1px solid transparent; border-radius: 20px; color: #191c16; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45); }
+.metric-tile-light { background: #f4f2e9; border-color: rgba(255, 255, 255, .6); }
+.metric-tile-accent { background: #c2f335; border-color: rgba(214, 248, 120, .75); }
 .metric-tile-icon { flex: 0 0 auto; width: 17cqw; height: auto; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
-.metric-tile-blue .metric-tile-icon { stroke: #4f8ef7; }
-.metric-tile-green .metric-tile-icon { stroke: #55b383; }
+.metric-tile-light .metric-tile-icon { stroke: #3f6b2a; }
+.metric-tile-accent .metric-tile-icon { stroke: #191c16; }
 .metric-tile-text { display: flex; flex-direction: column; gap: .3em; min-width: 0; margin: 0; }
-.metric-tile-label { font: 500 clamp(12.5px, 5.4cqw, 22px)/1.2 Inter, sans-serif; letter-spacing: -.01em; color: #2a2f26; }
+.metric-tile-label { font: 500 clamp(12.5px, 5.4cqw, 22px)/1.2 Inter, sans-serif; letter-spacing: -.01em; color: #30352b; }
+.metric-tile-accent .metric-tile-label { color: #262d18; }
 .metric-tile-value { font: 300 clamp(30px, 17cqw, 80px)/.95 Inter, sans-serif; letter-spacing: -.045em; white-space: nowrap; }
+.case-fit-logo .metric-tile-light { background: rgba(255, 255, 255, .7); border-color: rgba(25, 28, 22, .08); }
 .metric-tile-page { gap: 24px; padding: 28px 28px 28px 32px; border-radius: 28px; }
+.metric-tile-page { box-shadow: none; }
+.metric-tile-page.metric-tile-light { background: #fbfaf5; border-color: var(--line); }
 .metric-tile-page .metric-tile-icon { width: 20cqw; }
 .metric-tile-page .metric-tile-label { font-size: clamp(14px, 6.4cqw, 22px); }
 .metric-tile-page .metric-tile-value { font-size: clamp(40px, 23cqw, 80px); }
@@ -23,13 +30,14 @@
 .case-studies-head h2 { margin: 0; font-size: clamp(48px, 7vw, 108px); line-height: 1.04; }
 .case-studies-hint { max-width: 380px; margin: 0; font-size: 18px; line-height: 1.55; color: #58604f; }
 .case-studies-filters { margin-bottom: 48px; }
-.case-studies-grid { --gap: 28px; display: flex; flex-wrap: wrap; justify-content: center; gap: 40px var(--gap); }
+.case-studies-grid { --gap: 28px; position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 40px var(--gap); }
 
 /* The flip card. */
 .case-card { container: case-card / inline-size; position: relative; flex: 0 0 calc((100% - 3 * var(--gap)) / 4); aspect-ratio: 9 / 16; perspective: 1600px; }
-.case-card-inner { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .85s cubic-bezier(.22, 1, .36, 1); }
-.case-card.is-flipped .case-card-inner { transform: rotateY(180deg); }
-.case-face { position: absolute; inset: 0; overflow: hidden; border: 5px solid #fff; border-radius: 28px; -webkit-backface-visibility: hidden; backface-visibility: hidden; box-shadow: 0 30px 60px -34px rgba(25, 28, 22, .55); }
+.case-card-inner { position: absolute; inset: 0; transform-style: preserve-3d; will-change: transform; }
+.case-card-middle { position: absolute; top: 50%; left: 0; width: 1px; height: 1px; pointer-events: none; }
+.case-face { position: absolute; inset: 0; overflow: hidden; border: 5px solid #fff; border-radius: 28px; -webkit-backface-visibility: hidden; backface-visibility: hidden; box-shadow: 0 30px 60px -34px rgba(25, 28, 22, .55); transition: box-shadow .45s cubic-bezier(.22, 1, .36, 1); }
+.case-card:hover .case-face { box-shadow: 0 42px 70px -34px rgba(25, 28, 22, .6); }
 
 .case-face-front { background: var(--case-bg, var(--dark)); color: #fff; }
 .case-face-media { position: absolute; inset: 0; }
@@ -41,11 +49,11 @@
 .case-fit-logo .case-face-media img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; mix-blend-mode: multiply; }
 .case-face-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(14, 17, 12, 0) 50%, rgba(14, 17, 12, .45) 100%); }
 .case-fit-logo .case-face-shade { display: none; }
-.case-face-top { position: absolute; top: 4cqw; left: 4cqw; right: 4cqw; padding: 5cqw 17cqw 5cqw 5.5cqw; border-radius: 20px; background: rgba(18, 22, 15, .4); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); }
-.case-fit-logo .case-face-top { background: rgba(255, 255, 255, .42); }
+.case-face-top { position: absolute; top: 4cqw; left: 4cqw; right: 4cqw; padding: 5cqw 17cqw 5cqw 5.5cqw; border-radius: 20px; background: var(--dark); }
+.case-fit-logo .case-face-top { background: rgba(255, 255, 255, .55); }
 .case-face-top h3 { margin: 0; color: inherit; font-size: clamp(20px, 8.4cqw, 30px); line-height: 1.04; letter-spacing: -.05em; }
 .case-face-top span { display: block; margin-top: 7px; font-size: clamp(13px, 4.6cqw, 15px); opacity: .85; }
-.case-face-turn { position: absolute; top: 8cqw; right: 7.5cqw; width: 34px; height: 34px; padding: 8px; border-radius: 50%; background: rgba(255, 255, 255, .2); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.case-face-turn { position: absolute; top: 8cqw; right: 7.5cqw; width: 34px; height: 34px; padding: 8px; border-radius: 50%; background: rgba(255, 255, 255, .22); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .case-fit-logo .case-face-turn { background: rgba(25, 28, 22, .08); }
 .case-face-metrics { position: absolute; left: 4cqw; right: 4cqw; bottom: 4cqw; display: grid; gap: 3cqw; }
 
@@ -65,11 +73,6 @@
 .case-card.is-flipped .case-back-arrow { transform: rotate(45deg); }
 @container case-card (max-width: 280px) { .case-back-summary { display: none; } }
 
-@media (hover: hover) and (pointer: fine) {
-  .case-card:hover .case-card-inner, .case-card:focus-within .case-card-inner { transform: rotateY(180deg); }
-  .case-card:hover .case-face-back, .case-card:focus-within .case-face-back { pointer-events: auto; }
-  .case-card:hover .case-back-arrow, .case-card:focus-within .case-back-arrow { transform: rotate(45deg); }
-}
 
 @media (max-width: 1439px) { .case-card { flex-basis: calc((100% - 2 * var(--gap)) / 3); } }
 @media (max-width: 959px) { .case-card { flex-basis: calc((100% - var(--gap)) / 2); } }
@@ -96,7 +99,7 @@
 .cs-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; padding-bottom: clamp(70px, 8vw, 120px); }
 .cs-kpis > div, .cs-kpis .metric-tile { height: 100%; }
 .cs-stat p { display: flex; flex-direction: column; justify-content: center; gap: 8px; height: 100%; margin: 0; padding: 28px 30px; border: 1px solid var(--line); border-radius: 28px; background: #ecebdf; }
-.cs-stat span { font-size: 16px; font-weight: 500; }
+.cs-stat p > span { font-size: 16px; font-weight: 500; }
 .cs-stat strong { font: 300 clamp(40px, 4.2vw, 66px)/1 Inter, sans-serif; letter-spacing: -.045em; }
 .cs-stat small { font-size: 14px; color: var(--muted); }
 
@@ -182,14 +185,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .case-card-inner, .case-card.is-flipped .case-card-inner { transform: none !important; transition: none; }
+  .case-card-inner { transform: none !important; }
+  .case-face, .case-card:hover .case-face { box-shadow: 0 30px 60px -34px rgba(25, 28, 22, .55); }
   .case-face { transition: opacity .3s; }
   .case-face-back { transform: none; opacity: 0; }
   .case-card.is-flipped .case-face-back { opacity: 1; }
   .case-card.is-flipped .case-face-front { opacity: 0; }
   .case-back-arrow, .cs-next strong, .cs-next strong span { transition: none; }
-}
-@media (prefers-reduced-motion: reduce) and (hover: hover) and (pointer: fine) {
-  .case-card:hover .case-face-back, .case-card:focus-within .case-face-back { opacity: 1; }
-  .case-card:hover .case-face-front, .case-card:focus-within .case-face-front { opacity: 0; }
 }
