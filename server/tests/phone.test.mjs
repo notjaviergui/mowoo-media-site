@@ -814,6 +814,11 @@ test("Mia knows Moowo's packages, starting prices and clients, without promising
     assert.match(text, /Two-month minimum/);
     assert.match(text, /Blue North Medical Group and Cherylxxw/);
     assert.match(text, /never promise it/);
+    assert.match(text, /AI UGC: .*\$1,350/);
+    assert.match(text, /Creator UGC/);
+    assert.match(text, /voice, text and social-message assistants \(like you\)/);
+    assert.match(text, /Ad management, Facebook and Instagram: from \$1,000 setup/);
+    assert.match(text, /Email and SMS marketing for online stores, on Klaviyo/);
   }
   assert.match(delegation.responses.instructions, /Prices only as stated in the approved knowledge/);
 });
