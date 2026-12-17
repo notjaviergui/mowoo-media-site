@@ -10,6 +10,14 @@ export const projects = [
     ongoing: true,
   },
   {
+    title: "Herly.com",
+    category: "Web design & development",
+    image: "/images/Clients/herly-desktop.webp",
+    alt: "Herly’s homepage with options to book talent or join the agency",
+    className: "project-herly",
+    website: "https://herly-agency.vercel.app",
+  },
+  {
     title: "Cherylxxw",
     category: "Short-form content",
     image: "/work/shorts/cheryl-reel-02.jpg",
