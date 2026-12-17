@@ -30,6 +30,17 @@ test("case studies are complete", () => {
   for (const study of caseStudies) {
     assert.match(study.slug, /^[a-z0-9]+(-[a-z0-9]+)*$/, study.slug);
     assert.equal(findCaseStudy(study.slug), study);
+    if (study.slug === "herly") {
+      assert.equal(study.card.fit, "screen");
+      assert.equal(study.charts, undefined);
+      assert.equal(study.placeholder, false);
+      for (const field of ["summary", "challenge", "approach", "results"]) assert.ok(study[field]);
+      assert.ok(study.whatWeDid.length && study.deliverables.length);
+      for (const image of [study.mobileImage, projectFor(study).image]) {
+        assert.ok(readFileSync(new URL("../public" + image, import.meta.url)).length);
+      }
+      continue;
+    }
     assert.equal(study.highlights.length, 2, study.client);
     assert.deepEqual(study.highlights.map(highlight => highlight.tone), ["light", "accent"], study.client);
     assert.equal(study.charts.length, 2, study.client);
@@ -42,7 +53,7 @@ test("case studies are complete", () => {
 
 test("each chart backs its highlight tile, so the numbers can't drift apart", () => {
   for (const study of caseStudies) {
-    study.charts.forEach((chart, index) => {
+    study.charts?.forEach((chart, index) => {
       assert.ok(["line", "columns"].includes(chart.kind), chart.title);
       assert.ok(chart.startIndex > 0 && chart.startIndex < chart.points.length, chart.title);
       assert.equal(formatChange(chartChange(chart)), study.highlights[index].value, `${study.client}: ${chart.title}`);

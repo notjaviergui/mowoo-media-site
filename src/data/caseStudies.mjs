@@ -1,6 +1,6 @@
-// Case studies for the Our Work flip cards and the /work/:slug pages.
+// Case studies for the Our Work previews and the /work/:slug pages.
 //
-// Each study has two highlight tiles and two charts: charts[0] backs highlights[0],
+// Each performance study has two highlight tiles and two charts: charts[0] backs highlights[0],
 // charts[1] backs highlights[1]. A chart's change is its average month with Moowo
 // (from `startIndex`) against its average month before, and tests/caseStudies.test.mjs
 // checks it matches the tile, so the numbers can't drift apart.
@@ -31,7 +31,7 @@ export const caseStudies = [
     client: "Blue North Medical Group",
     placeholder: false,
     period: "Jun – Nov 2026",
-    card: { fit: "cover", position: "50% 30%" },
+    card: { fit: "cover", position: "50% 30%", previewPosition: "50% -40cqw" },
     highlights: [
       { label: "Short-form content", value: "+20%", tone: "light" },
       { label: "New patient leads", value: "+26%", tone: "accent" },
@@ -56,11 +56,28 @@ export const caseStudies = [
     deliverables: ["Ongoing vertical video", "Editing, captions and motion graphics", "Sound design"],
   },
   {
+    slug: "herly",
+    client: "Herly.com",
+    placeholder: false,
+    card: { fit: "screen", background: "#d6cfc4" },
+    mobileImage: "/images/Clients/herly-mobile.webp",
+    summary: "We designed Herly’s site and built the backend for talent accounts, gig invitations and email confirmations.",
+    challenge: "Herly serves two audiences. Producers need to book a team for a shoot or event in Miami. Models, hosts and brand ambassadors need a way to join the agency and hear about upcoming gigs.",
+    whatWeDid: [
+      "Designed the full website and account experience for desktop and mobile",
+      "Built the backend for talent registration and gig invitations",
+      "Connected the invitation process to automated confirmation emails",
+    ],
+    approach: "We gave visitors two clear starting points. “Book Talent” takes clients straight to a project brief. “Join Herly” takes talent to account creation. Behind the scenes, we connected those accounts to the agency’s invitation system so Herly can invite specific people to each gig.",
+    results: "Herly can manage invitations through the site, and talent get a confirmation in their inbox to refer back to before a gig.",
+    deliverables: ["UX strategy", "Responsive UI design", "Account creation", "Gig invitation system", "Email confirmations"],
+  },
+  {
     slug: "cherylxxw",
     client: "Cherylxxw",
     placeholder: true,
     period: "May – Oct 2026",
-    card: { fit: "cover", position: "50% 25%" },
+    card: { fit: "cover", position: "50% 25%", previewPosition: "50% -4cqw" },
     highlights: [
       { label: "Monthly clip views", value: "+164%", tone: "light" },
       { label: "New followers", value: "+38%", tone: "accent" },
