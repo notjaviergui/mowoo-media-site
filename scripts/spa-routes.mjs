@@ -23,6 +23,7 @@ export const routes = [
   "pages/clients-portal",
   "privacy",
   "terms",
+  "terms-of-service",
   "sms-consent",
   ...caseStudies.map(study => `work/${study.slug}`),
 ];

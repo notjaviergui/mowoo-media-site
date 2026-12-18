@@ -1,7 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 
-const UPDATED = "December 6, 2026";
+const UPDATED = "December 18, 2026";
 const PHONE = "(786) 463-0490";
 const EMAIL = "hello@moowomedia.com";
 
@@ -32,13 +32,13 @@ export function Privacy() {
     <LegalPage
       eyebrow="Privacy policy"
       title="Your information, plainly."
-      intro="What Moowo Media collects through this website, our forms, and our AI assistant Mia by phone and text, and what we do with it."
+      intro="What Moowo Media collects through this website, our forms, our AI assistant Mia by phone and text, and our MOOWO Studio posting tool, and what we do with it."
     >
       <h2>Who we are</h2>
       <p>
         Moowo Media (“Moowo”, “we”) is a content, account-management and AI-automation agency. This policy covers
-        moowomedia.com and our demo line, {PHONE}, where Mia, our AI assistant, answers calls and texts. Questions:{" "}
-        <Mail />.
+        moowomedia.com, our demo line, {PHONE}, where Mia, our AI assistant, answers calls and texts, and MOOWO Studio,
+        the app our team uses to post clients’ videos to their social accounts. Questions: <Mail />.
       </p>
 
       <h2>What we collect</h2>
@@ -60,6 +60,10 @@ export function Privacy() {
         </li>
         <li>
           <strong>Newsletter:</strong> your email address, if you subscribe.
+        </li>
+        <li>
+          <strong>Social accounts:</strong> if you’re a client and connect an account so we can post for you, the
+          details listed under MOOWO Studio below.
         </li>
       </ul>
       <p>This website does not use advertising or analytics cookies.</p>
@@ -83,6 +87,65 @@ export function Privacy() {
           Text messaging originator opt-in data and consent will not be shared with any third parties.
         </strong>{" "}
         We use service providers only to deliver messages and run the service, as listed below.
+      </p>
+
+      <h2>MOOWO Studio and social accounts</h2>
+      <p>
+        MOOWO Studio is a Mac app our team runs on its own computers. It isn’t offered to the public. We use it to post
+        videos we make for our clients to those clients’ own TikTok, Instagram, Facebook and YouTube accounts, and only
+        after the client has authorized us to.
+      </p>
+      <ul>
+        <li>
+          <strong>How a client connects:</strong> for TikTok and YouTube, the client signs in on TikTok’s or Google’s own
+          page and approves the permissions we ask for. We never see or store their password. For Instagram and Facebook,
+          we post through Meta’s business tools, using access to the client’s Page and linked Instagram account that the
+          client has given us.
+        </li>
+        <li>
+          <strong>TikTok permissions:</strong> we ask for three. <em>user.info.basic</em> shows which account is
+          connected. <em>video.publish</em> lets us post a video the client approved to the account.{" "}
+          <em>video.upload</em> lets us send a video to the account’s TikTok inbox, to be finished and posted in the
+          TikTok app.
+        </li>
+        <li>
+          <strong>What the app receives from TikTok:</strong> the account’s open ID, username, display name and profile
+          picture, and the posting options TikTok offers that account, such as who can see a post, whether comments,
+          duets and stitches are allowed, and the longest video it accepts. It also receives sign-in tokens (an access
+          token and a refresh token) that let the app post for the account.
+        </li>
+        <li>
+          <strong>What it receives from the other platforms:</strong> from YouTube, the channel’s name, handle and ID
+          and the sign-in tokens; from Meta, the names and IDs of the client’s Page and linked Instagram account.
+        </li>
+        <li>
+          <strong>Where it’s kept:</strong> the TikTok and YouTube sign-in tokens are stored in the macOS Keychain on
+          the team’s Mac, not on a Moowo server. The app also keeps a posting log on that Mac: which video went to which
+          account, the caption, whether it went out, and a link to the post.
+        </li>
+        <li>
+          <strong>Videos:</strong> they’re uploaded directly from our Mac to the platform. They don’t pass through a
+          Moowo server, and we use them only to publish what the client approved. Before each TikTok post, our team
+          sets who can see it and whether comments, duets and stitches are on, as TikTok requires.
+        </li>
+        <li>
+          <strong>What we don’t do:</strong> we don’t sell this information or use it for advertising.
+        </li>
+        <li>
+          <strong>The platforms:</strong> TikTok, Meta and Google handle the accounts and posts under their own privacy
+          policies. TikTok’s is at{" "}
+          <a href="https://www.tiktok.com/legal/page/us/privacy-policy/en" target="_blank" rel="noreferrer">
+            tiktok.com/legal/page/us/privacy-policy
+          </a>
+          .
+        </li>
+      </ul>
+      <p>
+        <strong>Revoking access and deleting data.</strong> A client can revoke our access at any time. On TikTok, go to
+        Settings and privacy → Security → Manage app permissions and remove MOOWO Studio. You can also email <Mail />{" "}
+        and we’ll remove the connection in the app, which deletes the saved sign-in from the Keychain. Revoking stops
+        us from posting; posts already published stay on the platform until they’re deleted there. To have the other
+        information we hold about your account deleted, such as the posting log, email <Mail />.
       </p>
 
       <h2>Service providers</h2>
@@ -123,13 +186,19 @@ export function Privacy() {
           retention policies. Apart from consent records, our server logs show only partly hidden phone numbers.
         </li>
         <li>Form submissions and emails stay in our inbox for as long as we need them to work with you.</li>
+        <li>
+          MOOWO Studio: a client’s saved sign-in stays in the Keychain until we remove the connection in the app, which
+          we do when the client revokes access or asks us to. TikTok’s tokens also expire on their own (access tokens
+          after about a day, refresh tokens after about a year). The posting log stays on our Mac as a record of what
+          we posted, until you ask us to delete it.
+        </li>
       </ul>
 
       <h2>Your choices</h2>
       <p>
         Reply STOP to any text to stop receiving them, and START to resume. To ask what we hold about you, or to have it
         corrected or deleted, email <Mail />. We may keep consent records after a deletion request, since they show
-        what you agreed to.
+        what you agreed to. To disconnect a social account from MOOWO Studio, see the steps above.
       </p>
 
       <h2>Children</h2>
@@ -137,6 +206,120 @@ export function Privacy() {
 
       <h2>Changes</h2>
       <p>If we change this policy, we’ll update this page and the date above.</p>
+    </LegalPage>
+  );
+}
+
+export function TermsOfService() {
+  return (
+    <LegalPage
+      eyebrow="Terms of service"
+      title="How we work together."
+      intro="The terms for using moowomedia.com and working with Moowo Media, including our MOOWO Studio posting tool."
+    >
+      <h2>Who we are</h2>
+      <p>
+        Moowo Media (“Moowo”, “we”) is a content, account-management and AI-automation agency. These terms cover this
+        website, our services and MOOWO Studio, the app our team uses to post clients’ videos to their social accounts.
+        By using the website or working with us, you agree to them. Questions: <Mail />.
+      </p>
+
+      <h2>Our services</h2>
+      <p>
+        We make video and other content, run and manage social accounts, build websites, run paid media and set up
+        retention and AI automation for businesses. What we do for you, when, and for what fee is set out in the
+        proposal or agreement we make with you. If it conflicts with these terms, the agreement comes first.
+      </p>
+
+      <h2>What we ask of clients</h2>
+      <ul>
+        <li>Give us accurate information, and the materials and approvals we need, in good time.</li>
+        <li>
+          Only give us content you own or have the right to use, and only authorize us to post to accounts you own or
+          are allowed to manage.
+        </li>
+        <li>
+          Follow the rules of each platform we work on, and tell us if a rule or an account’s status changes.
+        </li>
+      </ul>
+
+      <h2>Your content and accounts</h2>
+      <p>
+        Your accounts, and the content you give us, stay yours. You let us use that content, and the access you give us,
+        only to do the work you asked for. Who owns the content we create for you is set out in our agreement with you.
+      </p>
+
+      <h2>MOOWO Studio</h2>
+      <p>
+        MOOWO Studio is a Mac app that our team runs on its own computers. It isn’t offered to the public, and you don’t
+        download or sign up for it. We use it to post your videos to your own TikTok, Instagram, Facebook and YouTube
+        accounts.
+      </p>
+      <ul>
+        <li>
+          <strong>You authorize it first.</strong> For TikTok and YouTube, you sign in on the platform’s own page and
+          approve the permissions we ask for. For Instagram and Facebook, you give us access to your Page and linked
+          Instagram account in Meta’s business tools. We never see your password.
+        </li>
+        <li>
+          <strong>We post only what you approved</strong>, only to the accounts you connected, and use what you
+          authorize only for that. How we handle your information is in our <Link to="/privacy">privacy policy</Link>.
+        </li>
+        <li>
+          <strong>Labels and settings.</strong> When a platform requires a setting or label, such as who can see a post
+          or a disclosure for paid partnerships, promotional content or AI-generated content, we set it as it applies to
+          the post.
+        </li>
+        <li>
+          <strong>You can revoke access at any time.</strong> On TikTok, go to Settings and privacy → Security → Manage
+          app permissions and remove MOOWO Studio. You can also email <Mail /> and we’ll disconnect the account. Posts
+          already published stay on the platform until they’re deleted there.
+        </li>
+      </ul>
+
+      <h2>Platforms</h2>
+      <p>
+        TikTok, Instagram, Facebook, YouTube and other platforms are run by other companies and have their own terms and
+        policies, which apply to your accounts and posts. A platform decides whether to accept a post, who can see it
+        and how many posts an account can make. We aren’t responsible for what a platform decides.
+      </p>
+
+      <h2>Our assistant, Mia</h2>
+      <p>
+        Mia is an AI assistant and can make mistakes. For anything important, confirm with our team. Texts from Mia
+        follow our <Link to="/terms">SMS terms</Link>.
+      </p>
+
+      <h2>Using this website</h2>
+      <p>
+        Use the website and our demo line for genuine questions about our services. Don’t try to break, overload or get
+        around them, and don’t use them to harass anyone or break the law. The website, MOOWO Studio and the Moowo name
+        and logo belong to Moowo Media.
+      </p>
+
+      <h2>No guarantees</h2>
+      <p>
+        We work to get you good results, but we can’t promise outcomes such as views, followers, leads or sales. They
+        depend on platforms and audiences we don’t control. The website and our services are provided as they are. To the
+        extent the law allows, Moowo Media isn’t liable for indirect or consequential losses, such as lost profits or
+        lost business, from using the website, our services or MOOWO Studio. Nothing here limits a liability that the law
+        doesn’t allow us to limit.
+      </p>
+
+      <h2>Ending our work together</h2>
+      <p>
+        You or we can end the work as set out in our agreement. You can stop us posting to your accounts at any time by
+        revoking access, as described above.
+      </p>
+
+      <h2>Changes</h2>
+      <p>If we change these terms, we’ll update this page and the date above.</p>
+
+      <h2>Contact</h2>
+      <p>
+        Moowo Media, <Mail />. See also our <Link to="/privacy">privacy policy</Link> and{" "}
+        <Link to="/terms">SMS terms</Link>.
+      </p>
     </LegalPage>
   );
 }
