@@ -19,7 +19,7 @@ test("the route copy writes index.html into each route folder", () => {
   try {
     writeFileSync(join(dist, "index.html"), "<!doctype html>");
     assert.equal(copyRoutes(dist), routes.length);
-    for (const route of ["pages/clients", "work/blue-north-medical-group", "privacy"]) assert.ok(existsSync(join(dist, route, "index.html")), route);
+    for (const route of ["pages/clients", "work/blue-north-medical-group", "privacy", "terms", "terms-of-service"]) assert.ok(existsSync(join(dist, route, "index.html")), route);
   } finally {
     rmSync(dist, { recursive: true, force: true });
   }

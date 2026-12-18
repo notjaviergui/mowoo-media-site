@@ -20,7 +20,7 @@ import WorkUs from "./pages/WorkUs";
 import Newsletter from "./pages/Newsletter";
 import JoinUs from "./pages/JoinUs";
 import ClientsPortal from "./pages/ClientsPortal";
-import { Privacy, SmsConsent, SmsTerms } from "./pages/Legal";
+import { Privacy, SmsConsent, SmsTerms, TermsOfService } from "./pages/Legal";
 import { stripTrailingSlash } from "./lib/trailingSlash.mjs";
 
 // Direct visits to a route folder arrive with a trailing slash; route the clean path.
@@ -31,6 +31,7 @@ if (stripTrailingSlash(pathname) !== pathname) window.history.replaceState(windo
 const legalPages = [
   ["/privacy", Privacy],
   ["/terms", SmsTerms],
+  ["/terms-of-service", TermsOfService],
   ["/sms-consent", SmsConsent],
 ];
 const servicePaths = [

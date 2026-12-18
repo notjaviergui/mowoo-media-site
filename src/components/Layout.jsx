@@ -36,6 +36,7 @@ export default function Layout({ children }) {
       "/pages/clients-portal": "Client support",
       "/privacy": "Privacy policy",
       "/terms": "SMS terms",
+      "/terms-of-service": "Terms of service",
       "/sms-consent": "SMS consent",
     };
     const study = pathname.startsWith("/work/") && findCaseStudy(pathname.slice(6));
