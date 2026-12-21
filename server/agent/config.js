@@ -1,5 +1,8 @@
 // Reads server settings once at startup. Every provider credential stays server-side.
+import { fileURLToPath } from "node:url";
+
 export const DEFAULT_BOOKING_URL = "https://cal.com/moowomedia/15min";
+const DEFAULT_CONNECT_STORE = fileURLToPath(new URL("../data/connect-links.json", import.meta.url));
 
 const list = (value, fallback) =>
   (value ?? fallback)
@@ -70,6 +73,19 @@ export function loadConfig(env = process.env) {
     maxConcurrentCalls: positiveInt(env.MAX_CONCURRENT_CALLS, 5),
     webSessionsPerIpPerHour: positiveInt(env.WEB_SESSIONS_PER_IP_PER_HOUR, 6),
     webSessionsPerHour: positiveInt(env.WEB_SESSIONS_PER_HOUR, 60),
+
+    // Client connect links (see docs/CLIENT-CONNECT.md). The key is shared with MOOWO Studio.
+    studioConnectKey: env.STUDIO_CONNECT_KEY || "",
+    // JSON file holding links and not-yet-collected tokens. Put it on a persistent disk.
+    connectStorePath: env.CONNECT_STORE_PATH || DEFAULT_CONNECT_STORE,
+    connectPageUrl: env.CONNECT_PAGE_URL || "https://moowomedia.com/connect",
+    connectLinkDays: positiveInt(env.CONNECT_LINK_DAYS, 14),
+    metaIgAppId: env.META_IG_APP_ID || "",
+    metaIgAppSecret: env.META_IG_APP_SECRET || "",
+    tiktokClientKey: env.TIKTOK_CLIENT_KEY || "",
+    tiktokClientSecret: env.TIKTOK_CLIENT_SECRET || "",
+    googleClientId: env.GOOGLE_CLIENT_ID || "",
+    googleClientSecret: env.GOOGLE_CLIENT_SECRET || "",
   };
 }
 

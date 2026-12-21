@@ -1,0 +1,28 @@
+/* Client connect page (/connect?l=…). Uses the editorial tokens from editorial.css. */
+.connect-intro { padding-bottom: 40px; }
+.connect-intro h1 { font-size: clamp(40px, 5.6vw, 84px); overflow-wrap: anywhere; }
+.connect-panel { max-width: 980px; margin-left: 0; padding-bottom: 110px; display: grid; gap: 22px; }
+.connect-message { display: flex; align-items: center; gap: 10px; font-size: 17px; line-height: 1.5; padding: 16px 20px; border-radius: 16px; }
+.connect-message.is-error { background: #f6ddd6; color: #7d2419; }
+.connect-message.is-done { background: #e6f5c4; color: #26401a; }
+.connect-loading { color: var(--muted); font-size: 17px; }
+.connect-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.connect-card { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; padding: 26px 28px; border: 1px solid var(--line); border-radius: 24px; background: #fbfaf5; }
+.connect-card.is-connected { border-color: #b7d78a; background: #f3f8e6; }
+.connect-card h2 { font-size: clamp(26px, 3vw, 34px); line-height: 1.1; }
+.connect-card-copy { display: grid; gap: 8px; flex: 1 1 260px; }
+.connect-card-copy p { color: var(--muted); font-size: 16px; line-height: 1.55; max-width: 46ch; }
+.connect-card-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.connect-accounts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 16px; }
+.connect-accounts li { display: flex; align-items: center; gap: 8px; color: #2f4a22; }
+.connect-badge { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 500; padding: 14px 22px; border-radius: 999px; background: var(--lime); color: #191c16; }
+.connect-check-icon { width: 1.15em; height: 1.15em; flex: none; }
+.connect-card .text-link { font-size: 16px; gap: 12px; }
+.connect-all-set { font-family: Syne, sans-serif; font-weight: 700; letter-spacing: -.04em; font-size: clamp(24px, 3vw, 32px); }
+.connect-fineprint { color: var(--muted); font-size: 15px; line-height: 1.6; max-width: 68ch; }
+.connect-fineprint a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 760px) {
+  .connect-card { padding: 22px; border-radius: 20px; }
+  .connect-card-actions, .connect-card-actions .button { width: 100%; }
+  .connect-card-actions .button { justify-content: center; gap: 14px; }
+}

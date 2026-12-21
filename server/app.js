@@ -20,6 +20,8 @@ import {
   unavailableTwiml,
 } from "./agent/twilio.js";
 import { createWebCallHandler } from "./agent/web.js";
+import { createConnectRouter } from "./connect/index.js";
+import { createLinkStore } from "./connect/store.js";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -88,6 +90,11 @@ export function createApp(config, overrides = {}) {
       log,
     });
 
+  // Client connect links: links and not-yet-collected tokens, kept in a JSON file.
+  const connectStore =
+    overrides.connectStore ??
+    createLinkStore({ path: config.connectStorePath, ttlMs: config.connectLinkDays * DAY, log });
+
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustProxy);
@@ -100,8 +107,21 @@ export function createApp(config, overrides = {}) {
       twilio: twilioReady(config),
       publicBaseUrl: Boolean(config.publicBaseUrl),
       paymentLinks: payments.available,
+      connect: Boolean(config.studioConnectKey && config.publicBaseUrl),
     });
   });
+
+  app.use(
+    "/connect",
+    createConnectRouter({
+      config,
+      store: connectStore,
+      platforms: overrides.connectPlatforms,
+      fetch: overrides.fetch,
+      log,
+      cors: cors({ origin: (origin, done) => done(null, originAllowed(config, origin)) }),
+    }),
+  );
 
   app.use(
     "/api",
@@ -205,5 +225,5 @@ export function createApp(config, overrides = {}) {
       log,
     });
 
-  return { app, handleMediaStream, threads, optedOut, registry, demos, liveCalls };
+  return { app, handleMediaStream, threads, optedOut, registry, demos, liveCalls, connectStore };
 }
