@@ -114,6 +114,21 @@ Answers `201`:
 - `404` means the link doesn't exist or expired.
 - Token details: Instagram gives a 60-day long-lived token, refreshed with `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token`, with no refresh token. TikTok's access token lasts 24 hours with a 365-day refresh token. Google's access token lasts 1 hour with a refresh token. `accountID` is the Instagram professional account `user_id`, the TikTok `open_id` and the YouTube channel id.
 
+### Renew a TikTok or YouTube sign-in: `POST /connect/refresh`
+
+TikTok and Google tokens were issued to this server's apps, so only this server's secrets can refresh them. Studio
+sends the refresh token it holds; nothing is stored here.
+
+```json
+{ "platform": "tiktok", "refreshToken": "…" }
+```
+
+Answers `200` with `{ platform, accessToken, refreshToken, accessTokenExpiresAt, refreshTokenExpiresAt }`.
+`refreshToken` is the new one when the platform rotated it (TikTok can), or `null`: keep the one you have (Google).
+`410 {"error":"expired"}` means the sign-in was revoked or expired and the client has to connect again (Google refresh
+tokens last 7 days while the consent screen is in Testing). `502` is any other failure, `503` a platform without its
+credentials, `400` a bad request. Instagram isn't accepted here: Studio renews Instagram tokens with Instagram directly.
+
 ### Public routes (used by the page)
 
 - `GET /connect/link-info/<state>`: client name, platforms, expiry, and connected accounts (platform, username and time only, never tokens or ids).

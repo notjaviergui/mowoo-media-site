@@ -71,5 +71,30 @@ export function createYouTube({ config, fetch: fetchImpl = fetch, now = Date.now
         scopes,
       };
     },
+
+    // Swaps the refresh token for a new access token. Google keeps the same refresh token, so
+    // refreshToken comes back null ("keep yours") unless Google sends a new one.
+    async refresh({ refreshToken }) {
+      let token;
+      try {
+        token = await requestJson(
+          fetchImpl,
+          "https://oauth2.googleapis.com/token",
+          form({ client_id: clientId, client_secret: clientSecret, grant_type: "refresh_token", refresh_token: refreshToken }),
+          "youtube refresh",
+        );
+      } catch (error) {
+        // invalid_grant: revoked, or expired (7 days while the consent screen is in Testing).
+        if (error.platformCode === "invalid_grant" || error.status === 401) throw new ConnectError("expired", error.message);
+        throw error;
+      }
+      if (!token.access_token) throw new ConnectError("failed", "youtube refresh: no access token");
+      return {
+        accessToken: token.access_token,
+        refreshToken: token.refresh_token ?? null,
+        accessTokenExpiresAt: expiresAt(now, token.expires_in),
+        refreshTokenExpiresAt: expiresAt(now, token.refresh_token_expires_in),
+      };
+    },
   };
 }

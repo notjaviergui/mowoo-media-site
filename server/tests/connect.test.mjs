@@ -499,3 +499,67 @@ test("Studio collects the tokens once, then they're gone from the server", async
   assert.equal(JSON.stringify(store.get(state)).includes("IG-LONG"), false);
   assert.equal((await fetch(`${base}/connect/links/${newState()}`, auth)).status, 404);
 });
+
+// --- Renewing TikTok and YouTube sign-ins for Studio ---
+
+const refresh = (base, body, headers = { Authorization: `Bearer ${KEY}` }) =>
+  fetch(`${base}/connect/refresh`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+
+test("Studio renews a TikTok sign-in with the server's secret and gets the rotated refresh token", async (t) => {
+  const { fetch: f, calls } = stubFetch({
+    "https://open.tiktokapis.com/v2/oauth/token/": {
+      json: { access_token: "TT-NEW", refresh_token: "TT-REFRESH-2", expires_in: 86400, refresh_expires_in: 31536000, open_id: "open-1" },
+    },
+  });
+  const { base, log } = await serve(t, { fetch: f });
+  const r = await refresh(base, { platform: "tiktok", refreshToken: "TT-REFRESH-1" });
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.equal(body.accessToken, "TT-NEW");
+  assert.equal(body.refreshToken, "TT-REFRESH-2");
+  assert.ok(Date.parse(body.accessTokenExpiresAt) > Date.now());
+  assert.deepEqual(calls[0].body, { client_key: "tt-key", client_secret: "tt-secret", grant_type: "refresh_token", refresh_token: "TT-REFRESH-1" });
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.ok(log.lines.every((line) => !/TT-NEW|TT-REFRESH/.test(line)));
+});
+
+test("Studio renews a YouTube sign-in; Google keeps the refresh token", async (t) => {
+  const { fetch: f, calls } = stubFetch({
+    "https://oauth2.googleapis.com/token": { json: { access_token: "G-NEW", expires_in: 3599, token_type: "Bearer" } },
+  });
+  const { base } = await serve(t, { fetch: f });
+  const body = await (await refresh(base, { platform: "youtube", refreshToken: "G-REFRESH" })).json();
+  assert.equal(body.accessToken, "G-NEW");
+  assert.equal(body.refreshToken, null);
+  assert.equal(body.refreshTokenExpiresAt, null);
+  assert.equal(calls[0].body.client_id, "g-client");
+  assert.equal(calls[0].body.grant_type, "refresh_token");
+});
+
+test("a revoked or expired sign-in answers 410 so Studio asks for a new link", async (t) => {
+  const { fetch: f } = stubFetch({
+    "https://oauth2.googleapis.com/token": { status: 400, json: { error: "invalid_grant", error_description: "Token has been expired or revoked." } },
+    "https://open.tiktokapis.com/v2/oauth/token/": { json: { error: "invalid_grant", error_description: "Refresh token is invalid" } },
+  });
+  const { base, log } = await serve(t, { fetch: f });
+  const yt = await refresh(base, { platform: "youtube", refreshToken: "G-OLD" });
+  assert.equal(yt.status, 410);
+  assert.deepEqual(await yt.json(), { error: "expired" });
+  assert.equal((await refresh(base, { platform: "tiktok", refreshToken: "TT-OLD" })).status, 410);
+  assert.ok(log.lines.every((line) => !/G-OLD|TT-OLD|expired or revoked/.test(line)));
+});
+
+test("other refresh failures are 502, and the route checks the key and the request", async (t) => {
+  const { fetch: f } = stubFetch({ "https://oauth2.googleapis.com/token": { status: 500, json: { error: "backendError" } } });
+  const { base } = await serve(t, { fetch: f });
+  assert.equal((await refresh(base, { platform: "youtube", refreshToken: "G" })).status, 502);
+  assert.equal((await refresh(base, { platform: "youtube", refreshToken: "G" }, { Authorization: "Bearer wrong" })).status, 401);
+  assert.equal((await refresh(base, { platform: "instagram", refreshToken: "x" })).status, 400);
+  assert.equal((await refresh(base, { platform: "tiktok" })).status, 400);
+  assert.equal((await refresh(base, { platform: "tiktok", refreshToken: "x".repeat(5000) })).status, 400);
+});
+
+test("a platform without its credentials can't refresh", async (t) => {
+  const { base } = await serve(t, { env: { TIKTOK_CLIENT_KEY: "", TIKTOK_CLIENT_SECRET: "" } });
+  assert.equal((await refresh(base, { platform: "tiktok", refreshToken: "x" })).status, 503);
+});
