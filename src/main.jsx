@@ -10,6 +10,7 @@ import "@fontsource/syne/latin-800.css";
 import "./index.css";
 import "./editorial.css";
 import "./case-studies.css";
+import "./connect.css";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
 import Services from "./pages/Services";
@@ -20,6 +21,7 @@ import WorkUs from "./pages/WorkUs";
 import Newsletter from "./pages/Newsletter";
 import JoinUs from "./pages/JoinUs";
 import ClientsPortal from "./pages/ClientsPortal";
+import Connect from "./pages/Connect";
 import { Privacy, SmsConsent, SmsTerms } from "./pages/Legal";
 import { stripTrailingSlash } from "./lib/trailingSlash.mjs";
 
@@ -122,6 +124,14 @@ ReactDOM.createRoot(document.getElementById("root")).render(
           element={
             <Layout>
               <ClientsPortal />
+            </Layout>
+          }
+        />
+        <Route
+          path="/connect"
+          element={
+            <Layout>
+              <Connect />
             </Layout>
           }
         />

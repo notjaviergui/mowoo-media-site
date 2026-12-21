@@ -41,6 +41,7 @@ The legacy `npm run deploy` script still commits local changes and publishes to 
 
 - [Architecture review and section decisions](docs/ARCHITECTURE-REVIEW.md)
 - [Provider setup and configuration](docs/INTEGRATIONS.md)
+- [Client connect links: settings, redirect URIs and the MOOWO Studio API](docs/CLIENT-CONNECT.md)
 - [Verification and remaining limitations](docs/VALIDATION.md)
 
 The site bundle has no new dependencies. The server adds `twilio` (webhook signatures, TwiML, sending texts), `ws` (call audio), and `cheerio` with `undici` (reading business websites for demos, through a network guard). Original assets and legacy source components remain available; unused legacy components are not part of the browser bundle.

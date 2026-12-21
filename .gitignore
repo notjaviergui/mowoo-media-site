@@ -7,3 +7,6 @@ server/.env
 .env.*
 !.env.example
 !server/.env.example
+
+# Client connect link store (tokens until MOOWO Studio collects them)
+server/data/
