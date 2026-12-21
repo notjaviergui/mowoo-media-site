@@ -82,6 +82,33 @@ export function createConnectRouter({ config, store, platforms, fetch: fetchImpl
     res.json(result);
   });
 
+  // Studio renews a TikTok or YouTube sign-in here: those tokens were issued to this server's
+  // app, so only this server's secrets can refresh them. Nothing is stored; the answer goes
+  // straight back. Instagram tokens refresh on their own and don't come here.
+  router.post("/refresh", requireKey, express.json({ limit: "8kb" }), async (req, res) => {
+    const id = one(req.body?.platform);
+    const refreshToken = one(req.body?.refreshToken);
+    const platform = Object.hasOwn(platforms, id) ? platforms[id] : null;
+    if (!platform?.refresh) return res.status(400).json({ error: "platform must be tiktok or youtube." });
+    if (!refreshToken || refreshToken.length > 4096) return res.status(400).json({ error: "refreshToken is required." });
+    if (!platform.configured) return res.status(503).json({ error: `${platform.label} isn't set up on this server.` });
+    try {
+      const t = await platform.refresh({ refreshToken });
+      const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
+      res.json({
+        platform: id,
+        accessToken: t.accessToken,
+        refreshToken: t.refreshToken,
+        accessTokenExpiresAt: iso(t.accessTokenExpiresAt),
+        refreshTokenExpiresAt: iso(t.refreshTokenExpiresAt),
+      });
+    } catch (error) {
+      const expired = error.code === "expired";
+      log.warn?.(`[connect] ${id} refresh failed: ${error.message}`);
+      res.status(expired ? 410 : 502).json({ error: expired ? "expired" : "failed" });
+    }
+  });
+
   // For the page: who the link is for and what's connected. No tokens.
   router.get("/link-info/:state", ...(cors ? [cors] : []), (req, res) => {
     const info = store.publicInfo(req.params.state);

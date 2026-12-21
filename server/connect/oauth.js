@@ -24,7 +24,11 @@ export async function requestJson(fetchImpl, url, init, what) {
   } catch {}
   if (!response.ok) {
     const code = body?.error?.code ?? body?.error_type ?? body?.error ?? body?.error_code ?? "unknown";
-    throw new ConnectError("failed", `${what}: HTTP ${response.status} (${typeof code === "string" || typeof code === "number" ? code : "error"})`);
+    const shown = typeof code === "string" || typeof code === "number" ? code : "error";
+    const error = new ConnectError("failed", `${what}: HTTP ${response.status} (${shown})`);
+    error.status = response.status;
+    error.platformCode = shown;
+    throw error;
   }
   if (!body || typeof body !== "object") throw new ConnectError("failed", `${what}: response wasn't JSON`);
   return body;

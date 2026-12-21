@@ -67,5 +67,32 @@ export function createTikTok({ config, fetch: fetchImpl = fetch, now = Date.now 
         scopes,
       };
     },
+
+    // Swaps a refresh token for a new access token. TikTok can hand back a new refresh token
+    // too: the caller must keep it and drop the old one.
+    async refresh({ refreshToken }) {
+      let token;
+      try {
+        token = await requestJson(
+          fetchImpl,
+          "https://open.tiktokapis.com/v2/oauth/token/",
+          form({ client_key: clientKey, client_secret: clientSecret, grant_type: "refresh_token", refresh_token: refreshToken }),
+          "tiktok refresh",
+        );
+      } catch (error) {
+        if (error.status === 400 || error.status === 401) throw new ConnectError("expired", error.message);
+        throw error;
+      }
+      if (!token.access_token) {
+        const code = typeof token.error === "string" ? token.error : "no access token";
+        throw new ConnectError(code === "invalid_grant" ? "expired" : "failed", `tiktok refresh: ${code}`);
+      }
+      return {
+        accessToken: token.access_token,
+        refreshToken: token.refresh_token ?? null,
+        accessTokenExpiresAt: expiresAt(now, token.expires_in),
+        refreshTokenExpiresAt: expiresAt(now, token.refresh_expires_in),
+      };
+    },
   };
 }
