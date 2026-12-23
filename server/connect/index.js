@@ -1,21 +1,16 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import express from "express";
-import { createRateLimiter } from "../agent/limits.js";
 import { createInstagram } from "./instagram.js";
+import { createKeyCheck } from "./key.js";
 import { isState, shortState } from "./store.js";
 import { createTikTok } from "./tiktok.js";
 import { createYouTube } from "./youtube.js";
 
-const HOUR = 60 * 60 * 1000;
 const MAX_NAME = 80;
 
 export const createPlatforms = (options) =>
   Object.fromEntries([createInstagram(options), createTikTok(options), createYouTube(options)].map((p) => [p.id, p]));
 
 export const redirectUri = (config, platform) => `${config.publicBaseUrl}/connect/${platform}/callback`;
-
-const digest = (value) => createHash("sha256").update(String(value)).digest();
-export const keyMatches = (given, expected) => Boolean(given && expected) && timingSafeEqual(digest(given), digest(expected));
 
 const one = (value) => (typeof value === "string" ? value : "");
 
@@ -25,25 +20,13 @@ const one = (value) => (typeof value === "string" ? value : "");
 export function createConnectRouter({ config, store, platforms, fetch: fetchImpl, log = console, cors, now = Date.now }) {
   platforms ??= createPlatforms({ config, fetch: fetchImpl ?? fetch, now });
   const router = express.Router();
-  const failedKeys = createRateLimiter({ limit: 20, windowMs: HOUR, now });
 
   router.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
 
-  // The Mac app sends STUDIO_CONNECT_KEY as "Authorization: Bearer <key>" (or X-Studio-Key).
-  const requireKey = (req, res, next) => {
-    if (!config.studioConnectKey) return res.status(503).json({ error: "Connect links are not set up on this server." });
-    if (!failedKeys.has(req.ip)) return res.status(429).json({ error: "Too many wrong keys. Try again later." });
-    const auth = req.get("authorization") ?? "";
-    const given = auth.startsWith("Bearer ") ? auth.slice(7).trim() : req.get("x-studio-key");
-    if (!keyMatches(given, config.studioConnectKey)) {
-      failedKeys.take(req.ip);
-      return res.status(401).json({ error: "Wrong or missing key." });
-    }
-    next();
-  };
+  const requireKey = createKeyCheck({ config, notSetUp: "Connect links are not set up on this server.", now });
 
   const pageUrl = (state, params = {}) => {
     const url = new URL(config.connectPageUrl);

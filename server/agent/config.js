@@ -86,6 +86,16 @@ export function loadConfig(env = process.env) {
     tiktokClientSecret: env.TIKTOK_CLIENT_SECRET || "",
     googleClientId: env.GOOGLE_CLIENT_ID || "",
     googleClientSecret: env.GOOGLE_CLIENT_SECRET || "",
+
+    // Client review links (see docs/CLIENT-REVIEW.md). Videos, links and notes live in a private R2 bucket.
+    r2AccountId: (env.R2_ACCOUNT_ID || "").trim(),
+    r2Bucket: (env.R2_BUCKET || "").trim(),
+    r2AccessKeyId: (env.R2_ACCESS_KEY_ID || "").trim(),
+    r2SecretAccessKey: (env.R2_SECRET_ACCESS_KEY || "").trim(),
+    // Only for a bucket with a jurisdiction (https://<account>.eu.r2.cloudflarestorage.com) or for tests.
+    r2Endpoint: (env.R2_ENDPOINT || "").trim().replace(/\/$/, ""),
+    reviewPageUrl: env.REVIEW_PAGE_URL || "https://moowomedia.com/review",
+    reviewLinkDays: positiveInt(env.REVIEW_LINK_DAYS, 14),
   };
 }
 
@@ -97,6 +107,9 @@ export const originAllowed = (config, origin) =>
       ? origin.startsWith(allowed.slice(0, -1)) && /^\d+$/.test(origin.slice(allowed.length - 1))
       : origin === allowed,
   );
+
+export const r2Ready = (config) =>
+  Boolean((config.r2AccountId || config.r2Endpoint) && config.r2Bucket && config.r2AccessKeyId && config.r2SecretAccessKey);
 
 export const twilioReady = (config) => Boolean(config.twilioAccountSid && config.twilioAuthToken);
 

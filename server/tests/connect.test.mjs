@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../app.js";
 import { createLinkStore, isState, newState } from "../connect/store.js";
-import { keyMatches } from "../connect/index.js";
+import { keyMatches } from "../connect/key.js";
 import { testConfig } from "./helpers.mjs";
 
 const KEY = "studio-key-for-tests-0123456789";
