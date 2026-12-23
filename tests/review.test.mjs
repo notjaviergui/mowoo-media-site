@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  applyOutbox, clock, loadOutbox, nextToReview, outboxRequest, outboxResult, progressLine, readReviewLink, retryDelay, reviewMessage,
+  applyOutbox, clock, loadOutbox, nextToReview, outboxRequest, outboxResult, readReviewLink, retryDelay, reviewMessage, reviewTitle,
   reviewVideos, saveOutbox, videoStatus,
 } from "../src/lib/review.mjs";
 import { routes } from "../scripts/spa-routes.mjs";
@@ -65,14 +65,14 @@ test("cards, order and progress follow what the client said", () => {
   const videos = ["a", "b", "c"].map((id) => ({ id, title: id }));
   const list = reviewVideos(videos, [note("1", "a", 9), note("2", "a", 2), note("3", "a", null), yes("4", "b")]);
   assert.deepEqual(list[0].notes.map((n) => n.id), ["3", "2", "1"]);
-  assert.deepEqual(list.map(videoStatus), ["3 notes", "Approved", "To review"]);
+  assert.deepEqual(list.map(videoStatus), ["3 notes", "Approved", ""]);
   assert.equal(videoStatus({ approved: false, notes: [1] }), "1 note");
   assert.equal(nextToReview(list, "a"), "c");
   assert.equal(nextToReview(list, "c"), null);
   assert.equal(nextToReview(reviewVideos(videos, []), "c"), "a");
-  assert.equal(progressLine(list), "1 of 3 left to review");
-  assert.equal(progressLine(reviewVideos(videos, [])), "3 to review");
-  assert.match(progressLine(reviewVideos(videos, videos.map((v) => yes(v.id, v.id)))), /Thank you/);
+  assert.equal(reviewTitle([]), "Your videos");
+  assert.equal(reviewTitle(list), "Your videos");
+  assert.match(reviewTitle(reviewVideos(videos, videos.map((v) => yes(v.id, v.id)))), /Thank you/);
 });
 
 test("/review is built as its own page so the link returns 200", () => assert.ok(routes.includes("review")));

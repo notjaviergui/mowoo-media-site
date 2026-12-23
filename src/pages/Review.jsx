@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import ReviewPlayer from "../components/ReviewPlayer";
 import { useReview } from "../components/useReview";
 import { site } from "../config/site";
-import { clock, nextToReview, progressLine, readReviewLink, reviewMessage, reviewVideos, videoStatus } from "../lib/review.mjs";
+import { clock, nextToReview, readReviewLink, reviewMessage, reviewTitle, reviewVideos, videoStatus } from "../lib/review.mjs";
 
 const Check = () => (
   <svg className="review-check" viewBox="0 0 24 24" aria-hidden="true">
@@ -95,15 +95,9 @@ export default function Review() {
 
   return (
     <>
-      <section className="page-intro section-shell review-intro">
-        <p className="eyebrow">{info ? `Videos for ${info.clientName}` : "Your videos"}</p>
-        <h1>Watch, note, approve.</h1>
-        <p>
-          Tap a video to watch it. If something should change, stop there and write a note. If it’s ready to go out, approve it.
-        </p>
-      </section>
-
-      <section className="review-panel section-shell">
+      <section className="review-page section-shell">
+        <p className="wordmark review-logo">MOOWO<small>Media</small></p>
+        <h1 aria-live="polite">{reviewTitle(videos)}</h1>
         {problem && (
           <div className="review-problem" role="alert">
             <p>{problem}</p>
@@ -112,35 +106,29 @@ export default function Review() {
           </div>
         )}
         {status === "loading" && (
-          <p className="review-loading" role="status">Loading your videos… The first time can take up to a minute.</p>
+          <p className="review-loading" role="status">Loading… <span>This can take up to a minute.</span></p>
         )}
         {status === "ready" && (
-          <>
-            <p className="review-progress" aria-live="polite">{progressLine(videos)}</p>
-            <ul className="review-grid">
-              {videos.map((video) => (
-                <li key={video.id}>
-                  <button type="button" className="review-card" data-video={video.id} onClick={() => open(video.id)}>
-                    <span className="review-poster">
-                      <img src={video.posterURL} alt="" loading="lazy" />
-                      <span className="review-length">{clock(video.durationSec)}</span>
-                    </span>
-                    <span className="review-card-title">{video.title}</span>
-                    <span className={`review-status${video.approved ? " is-approved" : video.notes.length ? " has-notes" : ""}`}>
-                      {video.approved && <Check />}
-                      {videoStatus(video)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
+          <ul className="review-grid">
+            {videos.map((video) => (
+              <li key={video.id}>
+                <button type="button" className="review-card" data-video={video.id} onClick={() => open(video.id)}>
+                  <span className="review-poster">
+                    <img src={video.posterURL} alt="" loading="lazy" />
+                    {videoStatus(video) && (
+                      <span className={`review-status${video.approved ? " is-approved" : ""}`}>
+                        {video.approved && <Check />}
+                        {videoStatus(video)}
+                      </span>
+                    )}
+                  </span>
+                  <span className="review-card-title">{video.title}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
-        <p className="review-fineprint">
-          Only people with this link can see these videos{info && !problem ? `, until ${new Date(info.expiresAt).toLocaleDateString(undefined, { month: "long", day: "numeric" })}` : ""}.
-          Nothing is posted from this page. Questions? Email <a href={`mailto:${site.email}`}>{site.email}</a>. See our{" "}
-          <Link to="/privacy">privacy policy</Link>.
-        </p>
+        <Link className="review-privacy" to="/privacy">Privacy</Link>
       </section>
 
       {current
@@ -220,7 +208,7 @@ function Viewer({ video, videos, onOpen, onClose, onApprove, onUnapprove, onNote
     <dialog
       ref={dialog}
       className="review-viewer"
-      aria-label={video.title}
+      aria-label={`${video.title}, ${index + 1} of ${videos.length}`}
       data-native-scroll
       onCancel={(event) => {
         event.preventDefault();
@@ -230,10 +218,7 @@ function Viewer({ video, videos, onOpen, onClose, onApprove, onUnapprove, onNote
     >
       <header className="review-bar">
         <button type="button" className="review-round" onClick={onClose} aria-label="Back to all videos"><Chevron back /></button>
-        <div className="review-bar-title">
-          <h2>{video.title}</h2>
-          <span>{index + 1} of {videos.length}</span>
-        </div>
+        <h2>{video.title}</h2>
         <button type="button" className="review-round" disabled={index === 0} onClick={() => go(videos[index - 1].id)} aria-label="Previous video"><Chevron back /></button>
         <button type="button" className="review-round" disabled={index === videos.length - 1} onClick={() => go(videos[index + 1].id)} aria-label="Next video"><Chevron /></button>
       </header>
@@ -281,9 +266,6 @@ function Viewer({ video, videos, onOpen, onClose, onApprove, onUnapprove, onNote
                 </li>
               ))}
             </ul>
-          )}
-          {!draft && !video.notes.length && !video.approved && (
-            <p className="review-hint">Stop the video where something should change, then add a note.</p>
           )}
         </div>
 
