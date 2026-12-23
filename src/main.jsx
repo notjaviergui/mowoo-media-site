@@ -11,6 +11,7 @@ import "./index.css";
 import "./editorial.css";
 import "./case-studies.css";
 import "./connect.css";
+import "./review.css";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
 import Services from "./pages/Services";
@@ -22,6 +23,7 @@ import Newsletter from "./pages/Newsletter";
 import JoinUs from "./pages/JoinUs";
 import ClientsPortal from "./pages/ClientsPortal";
 import Connect from "./pages/Connect";
+import Review from "./pages/Review";
 import { Privacy, SmsConsent, SmsTerms } from "./pages/Legal";
 import { stripTrailingSlash } from "./lib/trailingSlash.mjs";
 
@@ -132,6 +134,14 @@ ReactDOM.createRoot(document.getElementById("root")).render(
           element={
             <Layout>
               <Connect />
+            </Layout>
+          }
+        />
+        <Route
+          path="/review"
+          element={
+            <Layout>
+              <Review />
             </Layout>
           }
         />

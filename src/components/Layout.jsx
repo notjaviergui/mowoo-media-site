@@ -38,6 +38,7 @@ export default function Layout({ children }) {
       "/terms": "SMS terms",
       "/sms-consent": "SMS consent",
       "/connect": "Connect your accounts",
+      "/review": "Review your videos",
     };
     const study = pathname.startsWith("/work/") && findCaseStudy(pathname.slice(6));
     document.title = `${study ? `${study.client} case study` : titles[pathname] || "Performance content & automation"} | Moowo Media`;

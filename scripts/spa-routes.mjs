@@ -25,6 +25,7 @@ export const routes = [
   "terms",
   "sms-consent",
   "connect",
+  "review",
   ...caseStudies.map(study => `work/${study.slug}`),
 ];
 

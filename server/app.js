@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import { createBriefMaker } from "./agent/brief.js";
 import { createConsentLog } from "./agent/consent.js";
-import { mediaStreamUrl, originAllowed, twilioReady } from "./agent/config.js";
+import { mediaStreamUrl, originAllowed, r2Ready, twilioReady } from "./agent/config.js";
 import { createDemoService, createDemoStore } from "./agent/demos.js";
 import { createRateLimiter, createSlots, takeAll } from "./agent/limits.js";
 import { createThreadStore } from "./agent/memory.js";
@@ -22,6 +22,9 @@ import {
 import { createWebCallHandler } from "./agent/web.js";
 import { createConnectRouter } from "./connect/index.js";
 import { createLinkStore } from "./connect/store.js";
+import { createReviewRouter } from "./review/index.js";
+import { createR2 } from "./review/r2.js";
+import { createReviewStore } from "./review/store.js";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -95,6 +98,15 @@ export function createApp(config, overrides = {}) {
     overrides.connectStore ??
     createLinkStore({ path: config.connectStorePath, ttlMs: config.connectLinkDays * DAY, log });
 
+  // Client review links: videos, links and the client's notes, all in a private R2 bucket.
+  const reviewStore =
+    overrides.reviewStore ??
+    (r2Ready(config)
+      ? createReviewStore({ storage: createR2(config, { fetch: overrides.fetch }), ttlMs: config.reviewLinkDays * DAY, log })
+      : null);
+
+  const siteCors = (options) => cors({ origin: (origin, done) => done(null, originAllowed(config, origin)), ...options });
+
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustProxy);
@@ -108,6 +120,7 @@ export function createApp(config, overrides = {}) {
       publicBaseUrl: Boolean(config.publicBaseUrl),
       paymentLinks: payments.available,
       connect: Boolean(config.studioConnectKey && config.publicBaseUrl),
+      review: Boolean(config.studioConnectKey && reviewStore),
     });
   });
 
@@ -119,16 +132,18 @@ export function createApp(config, overrides = {}) {
       platforms: overrides.connectPlatforms,
       fetch: overrides.fetch,
       log,
-      cors: cors({ origin: (origin, done) => done(null, originAllowed(config, origin)) }),
+      cors: siteCors(),
     }),
   );
 
   app.use(
+    "/review",
+    createReviewRouter({ config, store: reviewStore, log, cors: siteCors({ methods: ["GET", "PUT", "DELETE"], maxAge: 3600 }) }),
+  );
+
+  app.use(
     "/api",
-    cors({
-      origin: (origin, done) => done(null, originAllowed(config, origin)),
-      exposedHeaders: ["X-Mia-Max-Seconds"],
-    }),
+    siteCors({ exposedHeaders: ["X-Mia-Max-Seconds"] }),
   );
 
   app.post("/api/subscribe", express.json({ limit: "4kb" }), async (req, res) => {
