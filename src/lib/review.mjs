@@ -101,7 +101,7 @@ export function reviewVideos(videos, feedback) {
 export function videoStatus(video) {
   if (video.approved) return "Approved";
   if (video.notes.length) return `${video.notes.length} ${video.notes.length === 1 ? "note" : "notes"}`;
-  return "To review";
+  return "";
 }
 
 // After an approval: the next video still waiting for an answer, looking forward first, then from the start.
@@ -111,9 +111,7 @@ export function nextToReview(videos, id) {
   return order.find((video) => !video.approved && !video.notes.length)?.id ?? null;
 }
 
-export function progressLine(videos) {
-  const left = videos.filter((video) => !video.approved && !video.notes.length).length;
-  if (!videos.length) return "";
-  if (!left) return "That’s all of them. Thank you!";
-  return left === videos.length ? `${left} to review` : `${left} of ${videos.length} left to review`;
+// The page's one title.
+export function reviewTitle(videos) {
+  return videos.length && videos.every((video) => video.approved || video.notes.length) ? "All done. Thank you!" : "Your videos";
 }

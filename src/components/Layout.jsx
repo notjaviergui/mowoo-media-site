@@ -11,6 +11,8 @@ import { findCaseStudy } from "../data/caseStudies.mjs";
 export default function Layout({ children }) {
   const { pathname, hash } = useLocation();
   const contactPage = ["/book-demo", "/WorkUs", "/contact"].includes(pathname);
+  // Someone reviewing their videos sees only that: no menu, no footer.
+  const bare = contactPage || pathname === "/review";
   const [intro, setIntro] = useState(() => shouldShowIntro(pathname, hash));
   const [introBlocking, setIntroBlocking] = useState(intro);
   const completeIntro = useCallback(() => setIntro(false), []);
@@ -54,11 +56,11 @@ export default function Layout({ children }) {
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
-      {!contactPage && <NavBar />}
+      {!bare && <NavBar />}
       <main id="main-content" tabIndex={-1}>
         {children}
       </main>
-      {!contactPage && <Footer />}
+      {!bare && <Footer />}
       <ScrollProgress />
       </div>
     </>
