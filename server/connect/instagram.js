@@ -1,82 +1,80 @@
-import { ConnectError, expiresAt, form, requestJson, requireScopes, scopeList } from "./oauth.js";
+import { ConnectError, bearer, expiresAt, requestJson, requireScopes } from "./oauth.js";
 
-// Instagram API with Instagram Login: the client signs in to their Instagram professional
-// (business or creator) account. No Facebook Page needed.
-export const INSTAGRAM_SCOPES = ["instagram_business_basic", "instagram_business_content_publish"];
+// Instagram through Facebook Login for Business: the client signs in with Facebook, picks the
+// Page(s) their Instagram professional (business or creator) account is linked to, and we
+// post with that sign-in on graph.facebook.com. The permissions come from the login
+// configuration in the Meta app (META_LOGIN_CONFIG_ID), not from a scope parameter.
+export const INSTAGRAM_SCOPES = ["instagram_basic", "instagram_content_publish", "pages_show_list", "pages_read_engagement"];
+
+const GRAPH_VERSION = "v26.0";
+const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
+// A long-lived user token lasts about 60 days; Meta doesn't always say.
+const LONG_LIVED_SECONDS = 60 * 24 * 60 * 60;
 
 export function createInstagram({ config, fetch: fetchImpl = fetch, now = Date.now }) {
-  const appId = config.metaIgAppId;
-  const appSecret = config.metaIgAppSecret;
+  const appId = config.metaAppId;
+  const appSecret = config.metaAppSecret;
+  const configId = config.metaLoginConfigId;
+
+  const tokenUrl = (params) => {
+    const url = new URL(`${GRAPH}/oauth/access_token`);
+    url.search = new URLSearchParams({ client_id: appId, client_secret: appSecret, ...params });
+    return url;
+  };
+  const read = (url, what) => requestJson(fetchImpl, url, { headers: { Accept: "application/json" } }, what);
 
   return {
     id: "instagram",
     label: "Instagram",
     multipleAccounts: true,
-    configured: Boolean(appId && appSecret),
+    configured: Boolean(appId && appSecret && configId),
 
     authorizeUrl({ state, redirectUri, another = false }) {
-      const url = new URL("https://www.instagram.com/oauth/authorize");
+      const url = new URL(`https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth`);
       url.search = new URLSearchParams({
         client_id: appId,
+        config_id: configId,
         redirect_uri: redirectUri,
         response_type: "code",
-        scope: INSTAGRAM_SCOPES.join(","),
         state,
       });
-      // "Add another account": ask Instagram to show its login again instead of reusing
-      // the account the browser is already signed in to.
-      if (another) url.searchParams.set("force_reauth", "true");
+      // "Add another account": ask again, so they can choose other Pages.
+      if (another) url.searchParams.set("auth_type", "rerequest");
       return url.href;
     },
 
+    // One sign-in can cover several Pages, so this returns one entry per Instagram account.
     async exchange({ code, redirectUri }) {
-      // Instagram appends "#_" to the redirect; browsers keep it out of the query, but be safe.
-      const cleanCode = String(code).replace(/#_$/, "");
-      const short = await requestJson(
-        fetchImpl,
-        "https://api.instagram.com/oauth/access_token",
-        form({
-          client_id: appId,
-          client_secret: appSecret,
-          grant_type: "authorization_code",
-          redirect_uri: redirectUri,
-          code: cleanCode,
-        }),
-        "instagram code exchange",
+      const short = await read(tokenUrl({ redirect_uri: redirectUri, code: String(code) }), "instagram code exchange");
+      if (!short.access_token) throw new ConnectError("failed", "instagram code exchange: no access token");
+
+      const long = await read(
+        tokenUrl({ grant_type: "fb_exchange_token", fb_exchange_token: short.access_token }),
+        "instagram long-lived token",
       );
-      // Newer responses wrap the result in data[]; older ones don't.
-      const granted = Array.isArray(short.data) ? short.data[0] ?? {} : short;
-      if (!granted.access_token) throw new ConnectError("failed", "instagram code exchange: no access token");
-      const scopes = scopeList(granted.permissions);
+      if (!long.access_token) throw new ConnectError("failed", "instagram long-lived token: no access token");
+      const token = long.access_token;
+
+      const permissions = await requestJson(fetchImpl, `${GRAPH}/me/permissions`, bearer(token), "instagram permissions");
+      const scopes = (permissions.data ?? []).filter((p) => p.status === "granted").map((p) => p.permission);
       requireScopes(scopes, INSTAGRAM_SCOPES, "instagram");
 
-      // Short-lived (1 hour) → long-lived (60 days, refreshable with ig_refresh_token).
-      const longUrl = new URL("https://graph.instagram.com/access_token");
-      longUrl.search = new URLSearchParams({
-        grant_type: "ig_exchange_token",
-        client_secret: appSecret,
-        access_token: granted.access_token,
-      });
-      const long = await requestJson(fetchImpl, longUrl, { headers: { Accept: "application/json" } }, "instagram long-lived token");
-      if (!long.access_token) throw new ConnectError("failed", "instagram long-lived token: no access token");
+      const pagesUrl = new URL(`${GRAPH}/me/accounts`);
+      pagesUrl.search = new URLSearchParams({ fields: "name,instagram_business_account{id,username}", limit: "100" });
+      const pages = await requestJson(fetchImpl, pagesUrl, bearer(token), "instagram pages");
+      const found = (pages.data ?? []).map((page) => page.instagram_business_account).filter((ig) => ig?.id);
+      if (!found.length) throw new ConnectError("no_instagram_account", "instagram: no Instagram account linked to the chosen Pages");
 
-      const meUrl = new URL("https://graph.instagram.com/me");
-      meUrl.search = new URLSearchParams({ fields: "user_id,username", access_token: long.access_token });
-      const me = await requestJson(fetchImpl, meUrl, { headers: { Accept: "application/json" } }, "instagram profile");
-      // user_id is the professional account id the publishing API uses.
-      const accountID = String(me.user_id ?? granted.user_id ?? me.id ?? "");
-      if (!accountID) throw new ConnectError("failed", "instagram profile: no account id");
-
-      return {
+      return found.map((ig) => ({
         platform: "instagram",
-        accountID,
-        username: me.username ?? "",
-        accessToken: long.access_token,
+        accountID: String(ig.id),
+        username: ig.username ?? "",
+        accessToken: token,
         refreshToken: null,
-        accessTokenExpiresAt: expiresAt(now, long.expires_in),
+        accessTokenExpiresAt: expiresAt(now, long.expires_in ?? LONG_LIVED_SECONDS),
         refreshTokenExpiresAt: null,
         scopes,
-      };
+      }));
     },
   };
 }

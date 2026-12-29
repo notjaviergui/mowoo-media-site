@@ -1,7 +1,7 @@
 // Pure helpers for the client connect page (/connect?l=<link>). Tested in tests/connect.test.mjs.
 
 export const PLATFORMS = {
-  instagram: { label: "Instagram", hint: "Use your business or creator account." },
+  instagram: { label: "Instagram", hint: "Sign in with Facebook. Your business or creator Instagram account must be linked to a Facebook Page." },
   tiktok: { label: "TikTok", hint: "Sign in to the account we post to." },
   youtube: {
     label: "YouTube",
@@ -49,6 +49,8 @@ export function errorMessage(error, platform) {
       return `${Name} needs every permission on the sign-in screen, including posting. Try again and leave them all switched on.`;
     case "no_channel":
       return "That Google account doesn’t have a YouTube channel. Try again and pick the account that owns your channel.";
+    case "no_instagram_account":
+      return "We didn’t find an Instagram account on the Page you chose. Link your business or creator Instagram account to your Facebook Page, then try again.";
     case "not_configured":
       return `We can’t connect ${name} just yet. Your MOOWO Media contact will let you know when it’s ready.`;
     case "not_requested":

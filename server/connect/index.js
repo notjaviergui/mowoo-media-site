@@ -67,7 +67,7 @@ export function createConnectRouter({ config, store, platforms, fetch: fetchImpl
 
   // Studio renews a TikTok or YouTube sign-in here: those tokens were issued to this server's
   // app, so only this server's secrets can refresh them. Nothing is stored; the answer goes
-  // straight back. Instagram tokens refresh on their own and don't come here.
+  // straight back. Instagram sign-ins can't be renewed: the client connects again.
   router.post("/refresh", requireKey, express.json({ limit: "8kb" }), async (req, res) => {
     const id = one(req.body?.platform);
     const refreshToken = one(req.body?.refreshToken);
@@ -141,9 +141,12 @@ export function createConnectRouter({ config, store, platforms, fetch: fetchImpl
     }
 
     try {
-      const account = await platform.exchange({ code, redirectUri: redirectUri(config, platform.id) });
-      if (!store.addAccount(state, account)) return fail("expired");
-      log.info?.(`[connect] link ${shortState(state)}: ${platform.id} connected (${account.username || account.accountID})`);
+      // Instagram can hand back several accounts from one sign-in.
+      const accounts = [await platform.exchange({ code, redirectUri: redirectUri(config, platform.id) })].flat();
+      for (const account of accounts) {
+        if (!store.addAccount(state, account)) return fail("expired");
+        log.info?.(`[connect] link ${shortState(state)}: ${platform.id} connected (${account.username || account.accountID})`);
+      }
       res.redirect(303, pageUrl(state, { done: platform.id }));
     } catch (failure) {
       // ConnectError messages never include tokens or response bodies.

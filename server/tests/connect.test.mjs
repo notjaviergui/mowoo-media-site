@@ -14,8 +14,9 @@ const DAY = 24 * 60 * 60 * 1000;
 const connectConfig = (env = {}) =>
   testConfig({
     STUDIO_CONNECT_KEY: KEY,
-    META_IG_APP_ID: "ig-app",
-    META_IG_APP_SECRET: "ig-secret",
+    META_APP_ID: "meta-app",
+    META_APP_SECRET: "meta-secret",
+    META_LOGIN_CONFIG_ID: "cfg-1",
     TIKTOK_CLIENT_KEY: "tt-key",
     TIKTOK_CLIENT_SECRET: "tt-secret",
     GOOGLE_CLIENT_ID: "g-client",
@@ -46,12 +47,18 @@ function stubFetch(routes) {
   return { fetch: fetchStub, calls };
 }
 
+const GRAPH = "https://graph.facebook.com/v26.0";
+const PERMISSIONS = ["instagram_basic", "instagram_content_publish", "pages_show_list", "pages_read_engagement"];
+const granted = (names) => ({ json: { data: names.map((permission) => ({ permission, status: "granted" })) } });
+const page = (id, username) => ({ name: username, instagram_business_account: { id, username } });
+
 const instagramRoutes = (overrides = {}) => ({
-  "https://api.instagram.com/oauth/access_token": {
-    json: { data: [{ access_token: "IG-SHORT", user_id: "1789", permissions: "instagram_business_basic,instagram_business_content_publish" }] },
-  },
-  "https://graph.instagram.com/access_token": { json: { access_token: "IG-LONG", token_type: "bearer", expires_in: 5184000 } },
-  "https://graph.instagram.com/me": { json: { user_id: "1789", username: "lunacafe", id: "app-scoped" } },
+  [`${GRAPH}/oauth/access_token`]: (url) =>
+    url.includes("fb_exchange_token")
+      ? { json: { access_token: "FB-LONG", token_type: "bearer", expires_in: 5184000 } }
+      : { json: { access_token: "FB-SHORT", token_type: "bearer" } },
+  [`${GRAPH}/me/permissions`]: granted(PERMISSIONS),
+  [`${GRAPH}/me/accounts`]: { json: { data: [page("1789", "lunacafe"), { name: "Page without Instagram" }] } },
   ...overrides,
 });
 
@@ -227,15 +234,16 @@ test("start sends the client to each platform with the link's state and the fixe
   const { state } = store.create({ clientName: "Luna", platforms: ["instagram", "tiktok", "youtube"] });
 
   const ig = location(await fetch(`${base}/connect/instagram/start?l=${state}`, noFollow));
-  assert.equal(ig.origin + ig.pathname, "https://www.instagram.com/oauth/authorize");
-  assert.equal(ig.searchParams.get("client_id"), "ig-app");
+  assert.equal(ig.origin + ig.pathname, "https://www.facebook.com/v26.0/dialog/oauth");
+  assert.equal(ig.searchParams.get("client_id"), "meta-app");
+  assert.equal(ig.searchParams.get("config_id"), "cfg-1");
   assert.equal(ig.searchParams.get("redirect_uri"), "https://agent.example.com/connect/instagram/callback");
-  assert.equal(ig.searchParams.get("scope"), "instagram_business_basic,instagram_business_content_publish");
+  assert.equal(ig.searchParams.get("scope"), null);
   assert.equal(ig.searchParams.get("response_type"), "code");
   assert.equal(ig.searchParams.get("state"), state);
-  assert.equal(ig.searchParams.get("force_reauth"), null);
+  assert.equal(ig.searchParams.get("auth_type"), null);
   const another = location(await fetch(`${base}/connect/instagram/start?l=${state}&another=1`, noFollow));
-  assert.equal(another.searchParams.get("force_reauth"), "true");
+  assert.equal(another.searchParams.get("auth_type"), "rerequest");
 
   const tt = location(await fetch(`${base}/connect/tiktok/start?l=${state}`, noFollow));
   assert.equal(tt.origin + tt.pathname, "https://www.tiktok.com/v2/auth/authorize/");
@@ -278,7 +286,7 @@ test("start refuses unknown links, unrequested platforms and missing credentials
 
 // --- Callbacks ---
 
-test("Instagram callback swaps the code for a long-lived token and stores the account", async (t) => {
+test("Instagram callback swaps the code for a long-lived token and stores the Page's Instagram account", async (t) => {
   const stub = stubFetch(instagramRoutes());
   const { base, store, log } = await serve(t, { fetch: stub.fetch });
   const { state } = store.create({ clientName: "Luna", platforms: ["instagram"] });
@@ -287,47 +295,46 @@ test("Instagram callback swaps the code for a long-lived token and stores the ac
   const back = location(response);
   assert.equal(back.href, `https://moowomedia.com/connect?l=${state}&done=instagram`);
 
-  const [exchange, long, me] = stub.calls;
-  assert.equal(exchange.method, "POST");
-  assert.deepEqual(exchange.body, {
-    client_id: "ig-app",
-    client_secret: "ig-secret",
-    grant_type: "authorization_code",
-    redirect_uri: "https://agent.example.com/connect/instagram/callback",
-    code: "abc123",
-  });
-  const longUrl = new URL(long.url);
-  assert.equal(longUrl.searchParams.get("grant_type"), "ig_exchange_token");
-  assert.equal(longUrl.searchParams.get("access_token"), "IG-SHORT");
-  assert.equal(new URL(me.url).searchParams.get("fields"), "user_id,username");
+  const [exchange, long, permissions, pages] = stub.calls;
+  const exchangeUrl = new URL(exchange.url);
+  assert.equal(exchangeUrl.searchParams.get("client_id"), "meta-app");
+  assert.equal(exchangeUrl.searchParams.get("client_secret"), "meta-secret");
+  assert.equal(exchangeUrl.searchParams.get("code"), "abc123");
+  assert.equal(exchangeUrl.searchParams.get("redirect_uri"), "https://agent.example.com/connect/instagram/callback");
+  assert.equal(new URL(long.url).searchParams.get("fb_exchange_token"), "FB-SHORT");
+  assert.equal(permissions.headers.Authorization, "Bearer FB-LONG");
+  assert.equal(pages.headers.Authorization, "Bearer FB-LONG");
 
+  assert.equal(store.get(state).accounts.length, 1);
   const [account] = store.get(state).accounts;
   assert.equal(account.platform, "instagram");
   assert.equal(account.accountID, "1789");
   assert.equal(account.username, "lunacafe");
-  assert.equal(account.accessToken, "IG-LONG");
+  assert.equal(account.accessToken, "FB-LONG");
   assert.ok(account.accessTokenExpiresAt > Date.now() + 59 * DAY);
-  assert.deepEqual(account.scopes, ["instagram_business_basic", "instagram_business_content_publish"]);
+  assert.deepEqual(account.scopes, PERMISSIONS);
 
   assert.ok(log.lines.some((line) => /instagram connected \(lunacafe\)/.test(line)));
-  assert.ok(log.lines.every((line) => !/IG-SHORT|IG-LONG|abc123/.test(line)), "no tokens or codes in logs");
+  assert.ok(log.lines.every((line) => !/FB-SHORT|FB-LONG|abc123|meta-secret/.test(line)), "no tokens, codes or secrets in logs");
 });
 
-test("Instagram's older token response shape works too, and a second account is added", async (t) => {
-  let n = 0;
+test("one sign-in stores every Instagram account on the chosen Pages", async (t) => {
   const stub = stubFetch(
-    instagramRoutes({
-      "https://api.instagram.com/oauth/access_token": () => ({
-        json: { access_token: `S${++n}`, user_id: `${n}`, permissions: ["instagram_business_basic", "instagram_business_content_publish"] },
-      }),
-      "https://graph.instagram.com/me": () => ({ json: { user_id: `${n}`, username: `acct${n}` } }),
-    }),
+    instagramRoutes({ [`${GRAPH}/me/accounts`]: { json: { data: [page("1", "acct1"), page("2", "acct2")] } } }),
   );
   const { base, store } = await serve(t, { fetch: stub.fetch });
   const { state } = store.create({ clientName: "Luna", platforms: ["instagram"] });
   await fetch(`${base}/connect/instagram/callback?code=a&state=${state}`, noFollow);
-  await fetch(`${base}/connect/instagram/callback?code=b&state=${state}`, noFollow);
   assert.deepEqual(store.get(state).accounts.map((a) => a.username), ["acct1", "acct2"]);
+});
+
+test("Pages with no Instagram account get a clear error", async (t) => {
+  const stub = stubFetch(instagramRoutes({ [`${GRAPH}/me/accounts`]: { json: { data: [{ name: "Luna" }] } } }));
+  const { base, store } = await serve(t, { fetch: stub.fetch });
+  const { state } = store.create({ clientName: "Luna", platforms: ["instagram"] });
+  const back = location(await fetch(`${base}/connect/instagram/callback?code=a&state=${state}`, noFollow));
+  assert.equal(back.searchParams.get("error"), "no_instagram_account");
+  assert.equal(store.get(state).accounts.length, 0);
 });
 
 test("TikTok callback exchanges with a form post and reads the account", async (t) => {
@@ -445,7 +452,9 @@ test("callbacks check the state before spending the code", async (t) => {
 });
 
 test("a cancelled sign-in or a failed exchange goes back to the page with an error", async (t) => {
-  const stub = stubFetch(instagramRoutes({ "https://api.instagram.com/oauth/access_token": { status: 400, json: { error_type: "OAuthException", code: 400, error_message: "Invalid code" } } }));
+  const stub = stubFetch(
+    instagramRoutes({ [`${GRAPH}/oauth/access_token`]: { status: 400, json: { error: { code: 100, message: "Invalid code" } } } }),
+  );
   const { base, store, log } = await serve(t, { fetch: stub.fetch });
   const { state } = store.create({ clientName: "Luna", platforms: ["instagram"] });
 
@@ -455,21 +464,17 @@ test("a cancelled sign-in or a failed exchange goes back to the page with an err
 
   const failed = location(await fetch(`${base}/connect/instagram/callback?code=bad&state=${state}`, noFollow));
   assert.equal(failed.searchParams.get("error"), "failed");
-  assert.ok(log.lines.some((line) => /instagram code exchange: HTTP 400 \(OAuthException\)/.test(line)));
-  assert.ok(log.lines.every((line) => !/Invalid code|bad/.test(line)));
+  assert.ok(log.lines.some((line) => /instagram code exchange: HTTP 400 \(100\)/.test(line)));
+  assert.ok(log.lines.every((line) => !/Invalid code|bad|meta-secret/.test(line)));
 });
 
 test("Instagram without the publishing permission is refused", async (t) => {
-  const stub = stubFetch(
-    instagramRoutes({
-      "https://api.instagram.com/oauth/access_token": { json: { data: [{ access_token: "S", user_id: "1", permissions: "instagram_business_basic" }] } },
-    }),
-  );
+  const stub = stubFetch(instagramRoutes({ [`${GRAPH}/me/permissions`]: granted(["instagram_basic", "pages_show_list", "pages_read_engagement"]) }));
   const { base, store } = await serve(t, { fetch: stub.fetch });
   const { state } = store.create({ clientName: "Luna", platforms: ["instagram"] });
   const back = location(await fetch(`${base}/connect/instagram/callback?code=a&state=${state}`, noFollow));
   assert.equal(back.searchParams.get("error"), "missing_permission");
-  assert.equal(stub.calls.length, 1);
+  assert.equal(store.get(state).accounts.length, 0);
 });
 
 // --- Collecting ---
@@ -489,14 +494,14 @@ test("Studio collects the tokens once, then they're gone from the server", async
   assert.equal(account.platform, "instagram");
   assert.equal(account.accountID, "1789");
   assert.equal(account.username, "lunacafe");
-  assert.equal(account.accessToken, "IG-LONG");
+  assert.equal(account.accessToken, "FB-LONG");
   assert.equal(account.refreshToken, null);
   assert.ok(Date.parse(account.accessTokenExpiresAt) > Date.now());
-  assert.deepEqual(account.scopes, ["instagram_business_basic", "instagram_business_content_publish"]);
+  assert.deepEqual(account.scopes, PERMISSIONS);
 
   const second = await (await fetch(`${base}/connect/links/${state}`, auth)).json();
   assert.deepEqual(second.accounts, []);
-  assert.equal(JSON.stringify(store.get(state)).includes("IG-LONG"), false);
+  assert.equal(JSON.stringify(store.get(state)).includes("FB-LONG"), false);
   assert.equal((await fetch(`${base}/connect/links/${newState()}`, auth)).status, 404);
 });
 
