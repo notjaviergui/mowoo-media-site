@@ -23,6 +23,46 @@ export function createInstagram({ config, fetch: fetchImpl = fetch, now = Date.n
   };
   const read = (url, what) => requestJson(fetchImpl, url, { headers: { Accept: "application/json" } }, what);
 
+  // The Instagram accounts this sign-in can post to. /me/accounts can leave out Pages held in
+  // a business portfolio, so the Pages and accounts named in the token's grant are read too.
+  async function instagramAccounts(token) {
+    const pagesUrl = new URL(`${GRAPH}/me/accounts`);
+    pagesUrl.search = new URLSearchParams({ fields: "name,instagram_business_account{id,username}", limit: "100" });
+    const pages = (await requestJson(fetchImpl, pagesUrl, bearer(token), "instagram pages")).data ?? [];
+
+    // A lookup that fails only loses that one source.
+    const attempt = (promise) => promise.catch(() => null);
+    const debugUrl = new URL(`${GRAPH}/debug_token`);
+    debugUrl.search = new URLSearchParams({ input_token: token, access_token: `${appId}|${appSecret}` });
+    const grant = (await attempt(read(debugUrl, "instagram grant")))?.data?.granular_scopes ?? [];
+    const targets = (scope) => grant.find((entry) => entry.scope === scope)?.target_ids?.map(String) ?? [];
+    const node = (id, fields) =>
+      attempt(requestJson(fetchImpl, `${GRAPH}/${encodeURIComponent(id)}?fields=${fields}`, bearer(token), "instagram node"));
+
+    const found = new Map();
+    const add = (ig) => ig?.id && found.set(String(ig.id), ig);
+    pages.forEach((page) => add(page.instagram_business_account));
+    const pageIDs = targets("pages_show_list");
+    if (!found.size) {
+      const granted = await Promise.all(pageIDs.map((id) => node(id, "instagram_business_account{id,username}")));
+      granted.forEach((page) => add(page?.instagram_business_account));
+    }
+
+    // Empty means "all current and future accounts" (or an unreadable grant): keep what the Pages showed.
+    const ticked = targets("instagram_content_publish");
+    const missing = ticked.filter((id) => !found.has(id));
+    (await Promise.all(missing.map((id) => node(id, "id,username")))).forEach(add);
+    if (ticked.length) for (const id of found.keys()) if (!ticked.includes(id)) found.delete(id);
+
+    if (!found.size) {
+      throw new ConnectError(
+        "no_instagram_account",
+        `instagram: no account found (${pages.length} Pages listed, ${pageIDs.length} Pages and ${ticked.length} Instagram accounts in the grant)`,
+      );
+    }
+    return [...found.values()];
+  }
+
   return {
     id: "instagram",
     label: "Instagram",
@@ -59,11 +99,7 @@ export function createInstagram({ config, fetch: fetchImpl = fetch, now = Date.n
       const scopes = (permissions.data ?? []).filter((p) => p.status === "granted").map((p) => p.permission);
       requireScopes(scopes, INSTAGRAM_SCOPES, "instagram");
 
-      const pagesUrl = new URL(`${GRAPH}/me/accounts`);
-      pagesUrl.search = new URLSearchParams({ fields: "name,instagram_business_account{id,username}", limit: "100" });
-      const pages = await requestJson(fetchImpl, pagesUrl, bearer(token), "instagram pages");
-      const found = (pages.data ?? []).map((page) => page.instagram_business_account).filter((ig) => ig?.id);
-      if (!found.length) throw new ConnectError("no_instagram_account", "instagram: no Instagram account linked to the chosen Pages");
+      const found = await instagramAccounts(token);
 
       return found.map((ig) => ({
         platform: "instagram",
