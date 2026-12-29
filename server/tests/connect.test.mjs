@@ -468,6 +468,53 @@ test("a cancelled sign-in or a failed exchange goes back to the page with an err
   assert.ok(log.lines.every((line) => !/Invalid code|bad|meta-secret/.test(line)));
 });
 
+// Pages held in a business portfolio can be missing from /me/accounts. The token's grant
+// still names what the person ticked.
+const grantOf = (scopes) => ({ json: { data: { granular_scopes: Object.entries(scopes).map(([scope, target_ids]) => ({ scope, target_ids })) } } });
+const connectWith = async (t, overrides) => {
+  const stub = stubFetch(instagramRoutes({ [`${GRAPH}/me/accounts`]: { json: { data: [] } }, ...overrides }));
+  const { base, store, log } = await serve(t, { fetch: stub.fetch });
+  const { state } = store.create({ clientName: "Luna", platforms: ["instagram"] });
+  const back = location(await fetch(`${base}/connect/instagram/callback?code=a&state=${state}`, noFollow));
+  return { back, accounts: store.get(state).accounts, calls: stub.calls, log };
+};
+
+test("an Instagram account ticked at sign-in is found when /me/accounts is empty", async (t) => {
+  const { back, accounts, calls } = await connectWith(t, {
+    [`${GRAPH}/debug_token`]: grantOf({ instagram_content_publish: ["555"], pages_show_list: ["900"] }),
+    [`${GRAPH}/900`]: { json: { id: "900" } },
+    [`${GRAPH}/555`]: { json: { id: "555", username: "moowomedia" } },
+  });
+  assert.equal(back.searchParams.get("done"), "instagram");
+  assert.deepEqual(accounts.map((a) => [a.accountID, a.username]), [["555", "moowomedia"]]);
+  const debug = new URL(calls.find((c) => c.url.startsWith(`${GRAPH}/debug_token`)).url);
+  assert.equal(debug.searchParams.get("input_token"), "FB-LONG");
+  assert.equal(debug.searchParams.get("access_token"), "meta-app|meta-secret");
+});
+
+test("a ticked Page is read directly when the grant names no Instagram account", async (t) => {
+  const { accounts } = await connectWith(t, {
+    [`${GRAPH}/debug_token`]: grantOf({ pages_show_list: ["900"] }),
+    [`${GRAPH}/900`]: { json: { id: "900", ...page("555", "moowomedia") } },
+  });
+  assert.deepEqual(accounts.map((a) => a.username), ["moowomedia"]);
+});
+
+test("an Instagram account that wasn't ticked is left out", async (t) => {
+  const { accounts } = await connectWith(t, {
+    [`${GRAPH}/me/accounts`]: { json: { data: [page("1", "ticked"), page("2", "unticked")] } },
+    [`${GRAPH}/debug_token`]: grantOf({ instagram_content_publish: ["1"] }),
+  });
+  assert.deepEqual(accounts.map((a) => a.username), ["ticked"]);
+});
+
+test("finding nothing logs what Facebook listed, without tokens", async (t) => {
+  const { back, log } = await connectWith(t, { [`${GRAPH}/debug_token`]: grantOf({}) });
+  assert.equal(back.searchParams.get("error"), "no_instagram_account");
+  assert.ok(log.lines.some((line) => /0 Pages listed, 0 Pages and 0 Instagram accounts in the grant/.test(line)));
+  assert.ok(log.lines.every((line) => !/FB-LONG|meta-secret/.test(line)));
+});
+
 test("Instagram without the publishing permission is refused", async (t) => {
   const stub = stubFetch(instagramRoutes({ [`${GRAPH}/me/permissions`]: granted(["instagram_basic", "pages_show_list", "pages_read_engagement"]) }));
   const { base, store } = await serve(t, { fetch: stub.fetch });
