@@ -36,6 +36,7 @@ test("every error the server can send has plain words", () => {
   assert.match(errorMessage("denied", "instagram"), /^Instagram wasn’t connected/);
   assert.match(errorMessage("missing_permission", "tiktok"), /^TikTok needs every permission/);
   assert.match(errorMessage("no_channel", "youtube"), /YouTube channel/);
+  assert.match(errorMessage("no_instagram_account", "instagram"), /Facebook Page/);
   assert.match(errorMessage("not_configured", "youtube"), /YouTube just yet/);
   assert.match(errorMessage("not_requested", "tiktok"), /isn’t set up for TikTok/);
   assert.match(errorMessage("failed", "youtube"), /Something went wrong connecting YouTube/);
