@@ -24,7 +24,7 @@ import JoinUs from "./pages/JoinUs";
 import ClientsPortal from "./pages/ClientsPortal";
 import Connect from "./pages/Connect";
 import Review from "./pages/Review";
-import { Privacy, SmsConsent, SmsTerms } from "./pages/Legal";
+import { DataDeletion, Privacy, SmsConsent, SmsTerms } from "./pages/Legal";
 import { stripTrailingSlash } from "./lib/trailingSlash.mjs";
 
 // Direct visits to a route folder arrive with a trailing slash; route the clean path.
@@ -34,6 +34,7 @@ if (stripTrailingSlash(pathname) !== pathname) window.history.replaceState(windo
 // Legal pages (also built as real files by the build script, so their links return 200).
 const legalPages = [
   ["/privacy", Privacy],
+  ["/data-deletion", DataDeletion],
   ["/terms", SmsTerms],
   ["/sms-consent", SmsConsent],
 ];

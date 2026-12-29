@@ -37,6 +37,7 @@ export default function Layout({ children }) {
       "/pages/join-us": "Create with us",
       "/pages/clients-portal": "Client support",
       "/privacy": "Privacy policy",
+      "/data-deletion": "Delete your data",
       "/terms": "SMS terms",
       "/sms-consent": "SMS consent",
       "/connect": "Connect your accounts",

@@ -2,6 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 
 const UPDATED = "December 6, 2026";
+const PRIVACY_UPDATED = "December 29, 2026";
 const PHONE = "(786) 463-0490";
 const EMAIL = "hello@moowomedia.com";
 
@@ -9,7 +10,7 @@ const EMAIL = "hello@moowomedia.com";
 const CONSENT_SCRIPT =
   "I can text that to the number you're calling from. That would be up to five texts from Moowo Media about your request, like sample texts from your business demo, our contact details or a link to book a call. Message and data rates may apply. Reply HELP for help, or STOP to opt out at any time. Our terms and privacy policy are at moowomedia.com/terms and moowomedia.com/privacy. Would you like me to text you, yes or no?";
 
-function LegalPage({ eyebrow, title, intro, children }) {
+function LegalPage({ eyebrow, title, intro, updated = UPDATED, children }) {
   return (
     <>
       <section className="page-intro section-shell">
@@ -18,7 +19,7 @@ function LegalPage({ eyebrow, title, intro, children }) {
         <p>{intro}</p>
       </section>
       <article className="legal-doc section-shell">
-        <p className="legal-updated">Last updated {UPDATED}</p>
+        <p className="legal-updated">Last updated {updated}</p>
         {children}
       </article>
     </>
@@ -31,8 +32,9 @@ export function Privacy() {
   return (
     <LegalPage
       eyebrow="Privacy policy"
+      updated={PRIVACY_UPDATED}
       title="Your information, plainly."
-      intro="What Moowo Media collects through this website, our forms, and our AI assistant Mia by phone and text, and what we do with it."
+      intro="What Moowo Media collects through this website, our forms, our AI assistant Mia by phone and text, and the social accounts you connect so we can post for you, and what we do with it."
     >
       <h2>Who we are</h2>
       <p>
@@ -70,6 +72,41 @@ export function Privacy() {
         reply to your messages, and keep our services working and secure. We don’t sell your personal information.
       </p>
 
+      <h2>Connected social accounts</h2>
+      <p>
+        If you’re a client, we may send you a private link to connect your Instagram, TikTok or YouTube account to
+        MOOWO Studio, our publishing app. You sign in on the platform’s own page, so we never see your password.
+      </p>
+      <ul>
+        <li>
+          <strong>What we receive:</strong> your account’s ID and username or name, the permissions you gave, and the
+          access keys (tokens) that let us post. For Instagram you sign in with Facebook, and we look at the list of
+          Pages you choose to find the Instagram account linked to them.
+        </li>
+        <li>
+          <strong>What we do with it:</strong> publish the videos you’ve approved to your account and show which account
+          is connected. We don’t sell this information, use it for advertising or share it with others.
+        </li>
+        <li>
+          <strong>Where it’s kept:</strong> our server holds the tokens only until MOOWO Studio collects them, then
+          deletes them. After that they’re kept in the secure keychain of our own computer. A connect link and the
+          account names on it expire after 14 days. Our server logs note the platform and account name.
+        </li>
+        <li>
+          <strong>Removing it:</strong> see <Link to="/data-deletion">how to delete your data</Link>.
+        </li>
+      </ul>
+      <p>
+        Posting to YouTube uses YouTube API Services, so the{" "}
+        <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and the{" "}
+        <a href="https://policies.google.com/privacy">Google Privacy Policy</a> also apply. Our use of information
+        received from Google APIs follows the{" "}
+        <a href="https://developers.google.com/terms/api-services-user-data-policy">
+          Google API Services User Data Policy
+        </a>
+        , including its Limited Use requirements.
+      </p>
+
       <h2>Text messages (SMS)</h2>
       <p>
         We only text people who text us first or who say yes when Mia asks for consent on a call (see{" "}
@@ -98,7 +135,8 @@ export function Privacy() {
           Stripe makes the test payment links a demo assistant can text you. They run in Stripe’s test mode, so no
           payment can be taken, and Stripe receives only the item name and amount.
         </li>
-        <li>Render hosts the server that runs Mia, including its logs.</li>
+        <li>Render hosts the server that runs Mia and our connect links, including its logs.</li>
+        <li>Meta (Instagram and Facebook), TikTok and Google (YouTube) receive the videos we publish for you.</li>
         <li>GitHub hosts this website.</li>
       </ul>
       <p>Each processes information under its own terms and privacy policy.</p>
@@ -137,6 +175,44 @@ export function Privacy() {
 
       <h2>Changes</h2>
       <p>If we change this policy, we’ll update this page and the date above.</p>
+    </LegalPage>
+  );
+}
+
+export function DataDeletion() {
+  return (
+    <LegalPage
+      eyebrow="Data deletion"
+      title="Delete your data."
+      intro="How to disconnect your social accounts from MOOWO Studio and have what we hold about you deleted."
+      updated={PRIVACY_UPDATED}
+    >
+      <h2>1. Remove our access</h2>
+      <p>This stops MOOWO Studio from posting to your account straight away.</p>
+      <ul>
+        <li>
+          <strong>Instagram and Facebook:</strong> in Facebook, open Settings, then Business integrations, and remove
+          Moowo Studio.
+        </li>
+        <li>
+          <strong>TikTok:</strong> in the app, open Settings and privacy, then Security and permissions, then Apps and
+          services permissions, and remove Moowo Studio.
+        </li>
+        <li>
+          <strong>YouTube:</strong> open your{" "}
+          <a href="https://myaccount.google.com/connections">Google Account connections</a> and remove Moowo Studio.
+        </li>
+      </ul>
+
+      <h2>2. Ask us to delete it</h2>
+      <p>
+        Email <Mail /> with the subject “Delete my data” and the name of the account you connected. Within 30 days we’ll
+        delete its tokens and account details from our systems, and reply to confirm. Videos already posted stay on your
+        account until you delete them there.
+      </p>
+      <p>
+        See our <Link to="/privacy">privacy policy</Link> for what we keep and why.
+      </p>
     </LegalPage>
   );
 }
