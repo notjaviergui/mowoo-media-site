@@ -69,3 +69,11 @@ test("account names read like handles", () => {
 test("/connect is built as its own page so the link returns 200", () => {
   assert.ok(routes.includes("connect"));
 });
+
+test("X has its own row, messages and return address", () => {
+  const [row] = platformRows({ platforms: ["x"], accounts: [] });
+  assert.equal(row.label, "X");
+  assert.equal(row.hint, "Sign in to the account we post to.");
+  assert.equal(readConnectParams(`?l=${STATE}&done=x`).done, "x");
+  assert.match(errorMessage("denied", "x"), /^X wasn’t connected/);
+});
