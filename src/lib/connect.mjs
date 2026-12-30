@@ -7,6 +7,7 @@ export const PLATFORMS = {
     label: "YouTube",
     hint: "Pick the Google account that owns your channel. If Google says this browser isn’t supported, open this link in Safari or Chrome.",
   },
+  x: { label: "X", hint: "Sign in to the account we post to." },
 };
 
 export const platformLabel = (id) => PLATFORMS[id]?.label ?? "that account";

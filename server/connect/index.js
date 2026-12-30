@@ -3,12 +3,13 @@ import { createInstagram } from "./instagram.js";
 import { createKeyCheck } from "./key.js";
 import { isState, shortState } from "./store.js";
 import { createTikTok } from "./tiktok.js";
+import { createX } from "./x.js";
 import { createYouTube } from "./youtube.js";
 
 const MAX_NAME = 80;
 
 export const createPlatforms = (options) =>
-  Object.fromEntries([createInstagram(options), createTikTok(options), createYouTube(options)].map((p) => [p.id, p]));
+  Object.fromEntries([createInstagram(options), createTikTok(options), createYouTube(options), createX(options)].map((p) => [p.id, p]));
 
 export const redirectUri = (config, platform) => `${config.publicBaseUrl}/connect/${platform}/callback`;
 
@@ -65,14 +66,14 @@ export function createConnectRouter({ config, store, platforms, fetch: fetchImpl
     res.json(result);
   });
 
-  // Studio renews a TikTok or YouTube sign-in here: those tokens were issued to this server's
+  // Studio renews a TikTok, YouTube or X sign-in here: those tokens were issued to this server's
   // app, so only this server's secrets can refresh them. Nothing is stored; the answer goes
   // straight back. Instagram sign-ins can't be renewed: the client connects again.
   router.post("/refresh", requireKey, express.json({ limit: "8kb" }), async (req, res) => {
     const id = one(req.body?.platform);
     const refreshToken = one(req.body?.refreshToken);
     const platform = Object.hasOwn(platforms, id) ? platforms[id] : null;
-    if (!platform?.refresh) return res.status(400).json({ error: "platform must be tiktok or youtube." });
+    if (!platform?.refresh) return res.status(400).json({ error: "platform must be tiktok, youtube or x." });
     if (!refreshToken || refreshToken.length > 4096) return res.status(400).json({ error: "refreshToken is required." });
     if (!platform.configured) return res.status(503).json({ error: `${platform.label} isn't set up on this server.` });
     try {
@@ -142,7 +143,7 @@ export function createConnectRouter({ config, store, platforms, fetch: fetchImpl
 
     try {
       // Instagram can hand back several accounts from one sign-in.
-      const accounts = [await platform.exchange({ code, redirectUri: redirectUri(config, platform.id) })].flat();
+      const accounts = [await platform.exchange({ code, redirectUri: redirectUri(config, platform.id), state })].flat();
       for (const account of accounts) {
         if (!store.addAccount(state, account)) return fail("expired");
         log.info?.(`[connect] link ${shortState(state)}: ${platform.id} connected (${account.username || account.accountID})`);

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +22,8 @@ const connectConfig = (env = {}) =>
     TIKTOK_CLIENT_SECRET: "tt-secret",
     GOOGLE_CLIENT_ID: "g-client",
     GOOGLE_CLIENT_SECRET: "g-secret",
+    X_CLIENT_ID: "x-client",
+    X_CLIENT_SECRET: "x-secret",
     ...env,
   });
 
@@ -614,4 +617,96 @@ test("other refresh failures are 502, and the route checks the key and the reque
 test("a platform without its credentials can't refresh", async (t) => {
   const { base } = await serve(t, { env: { TIKTOK_CLIENT_KEY: "", TIKTOK_CLIENT_SECRET: "" } });
   assert.equal((await refresh(base, { platform: "tiktok", refreshToken: "x" })).status, 503);
+});
+
+// --- X ---
+
+const X_SCOPE = "tweet.read tweet.write users.read media offline.access";
+const X_BASIC = `Basic ${Buffer.from("x-client:x-secret").toString("base64")}`;
+const xToken = { access_token: "X-ACCESS", refresh_token: "X-REFRESH", expires_in: 7200, scope: X_SCOPE, token_type: "bearer" };
+const xRoutes = (token = xToken) => ({
+  "https://api.x.com/2/oauth2/token": { json: token },
+  "https://api.x.com/2/users/me": { json: { data: { id: "77", username: "lunacafe", name: "Luna Café" } } },
+});
+
+const connectX = async (t, token) => {
+  const stub = stubFetch(xRoutes(token));
+  const { base, store, log } = await serve(t, { fetch: stub.fetch });
+  const { state } = store.create({ clientName: "Luna", platforms: ["x"] });
+  const start = location(await fetch(`${base}/connect/x/start?l=${state}`, noFollow));
+  const back = location(await fetch(`${base}/connect/x/callback?code=x-code&state=${state}`, noFollow));
+  return { stub, store, log, state, start, back };
+};
+
+test("X sign-in sends a PKCE challenge", async (t) => {
+  const { start, state } = await connectX(t);
+  assert.equal(start.origin + start.pathname, "https://x.com/i/oauth2/authorize");
+  assert.equal(start.searchParams.get("response_type"), "code");
+  assert.equal(start.searchParams.get("client_id"), "x-client");
+  assert.equal(start.searchParams.get("redirect_uri"), "https://agent.example.com/connect/x/callback");
+  assert.equal(start.searchParams.get("scope"), X_SCOPE);
+  assert.equal(start.searchParams.get("state"), state);
+  assert.equal(start.searchParams.get("code_challenge_method"), "S256");
+  assert.match(start.searchParams.get("code_challenge"), /^[A-Za-z0-9_-]{43}$/);
+});
+
+test("X callback proves the challenge and stores the account", async (t) => {
+  const { stub, store, log, state, start, back } = await connectX(t);
+  assert.equal(back.searchParams.get("done"), "x");
+  const [token, me] = stub.calls;
+  const { code_verifier: verifier, ...rest } = token.body;
+  assert.deepEqual(rest, {
+    client_id: "x-client",
+    code: "x-code",
+    grant_type: "authorization_code",
+    redirect_uri: "https://agent.example.com/connect/x/callback",
+  });
+  assert.equal(createHash("sha256").update(verifier).digest("base64url"), start.searchParams.get("code_challenge"));
+  assert.equal(token.headers.Authorization, X_BASIC);
+  assert.equal(me.headers.Authorization, "Bearer X-ACCESS");
+  const [account] = store.get(state).accounts;
+  assert.deepEqual(
+    [account.platform, account.accountID, account.username, account.accessToken, account.refreshToken, account.refreshTokenExpiresAt],
+    ["x", "77", "lunacafe", "X-ACCESS", "X-REFRESH", null],
+  );
+  assert.ok(log.lines.every((line) => !/X-ACCESS|X-REFRESH|x-code|x-secret/.test(line)));
+});
+
+test("X without posting permission or a refresh token is refused", async (t) => {
+  const results = [
+    [{ ...xToken, scope: "tweet.read users.read media offline.access" }, "missing_permission"],
+    [{ ...xToken, scope: "tweet.read tweet.write users.read offline.access" }, "missing_permission"],
+    [{ ...xToken, refresh_token: undefined }, "failed"],
+  ];
+  for (const [token, error] of results) {
+    const { back, store, state } = await connectX(t, token);
+    assert.equal(back.searchParams.get("error"), error);
+    assert.equal(store.get(state).accounts.length, 0);
+  }
+  const old = await connectX(t, { ...xToken, scope: X_SCOPE.replace("media", "media.write") });
+  assert.equal(old.back.searchParams.get("done"), "x");
+});
+
+test("Studio renews an X sign-in and gets the new refresh token", async (t) => {
+  const stub = stubFetch(xRoutes({ ...xToken, access_token: "X-NEW", refresh_token: "X-REFRESH-2" }));
+  const { base, log } = await serve(t, { fetch: stub.fetch });
+  const r = await refresh(base, { platform: "x", refreshToken: "X-REFRESH-1" });
+  assert.equal(r.status, 200);
+  const body = await r.json();
+  assert.deepEqual([body.platform, body.accessToken, body.refreshToken], ["x", "X-NEW", "X-REFRESH-2"]);
+  assert.deepEqual(stub.calls[0].body, { client_id: "x-client", grant_type: "refresh_token", refresh_token: "X-REFRESH-1" });
+  assert.equal(stub.calls[0].headers.Authorization, X_BASIC);
+  assert.ok(log.lines.every((line) => !/X-NEW|X-REFRESH/.test(line)));
+});
+
+test("a spent X sign-in asks for a new link; wrong server keys don't", async (t) => {
+  for (const [status, error, expected] of [
+    [400, "invalid_request", 410],
+    [400, "invalid_grant", 410],
+    [401, "unauthorized_client", 502],
+  ]) {
+    const stub = stubFetch({ "https://api.x.com/2/oauth2/token": { status, json: { error } } });
+    const { base } = await serve(t, { fetch: stub.fetch });
+    assert.equal((await refresh(base, { platform: "x", refreshToken: "R" })).status, expected);
+  }
 });

@@ -2,7 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 
 const UPDATED = "December 6, 2026";
-const PRIVACY_UPDATED = "December 29, 2026";
+const PRIVACY_UPDATED = "December 30, 2026";
 const PHONE = "(786) 463-0490";
 const EMAIL = "hello@moowomedia.com";
 
@@ -74,8 +74,8 @@ export function Privacy() {
 
       <h2>Connected social accounts</h2>
       <p>
-        If you’re a client, we may send you a private link to connect your Instagram, TikTok or YouTube account to
-        MOOWO Studio, our publishing app. You sign in on the platform’s own page, so we never see your password.
+        If you’re a client, we may send you a private link to connect your Instagram, TikTok, YouTube or X
+        account to MOOWO Studio, our publishing app. You sign in on the platform’s own page, so we never see your password.
       </p>
       <ul>
         <li>
@@ -136,7 +136,7 @@ export function Privacy() {
           payment can be taken, and Stripe receives only the item name and amount.
         </li>
         <li>Render hosts the server that runs Mia and our connect links, including its logs.</li>
-        <li>Meta (Instagram and Facebook), TikTok and Google (YouTube) receive the videos we publish for you.</li>
+        <li>Meta (Instagram and Facebook), TikTok, Google (YouTube) and X receive the videos we publish for you.</li>
         <li>GitHub hosts this website.</li>
       </ul>
       <p>Each processes information under its own terms and privacy policy.</p>
@@ -202,6 +202,10 @@ export function DataDeletion() {
           <strong>YouTube:</strong> open your{" "}
           <a href="https://myaccount.google.com/connections">Google Account connections</a> and remove Moowo Studio.
         </li>
+        <li>
+          <strong>X:</strong> open Settings and privacy, then Security and account access, then Apps and sessions, then
+          Connected apps, and remove Moowo Studio.
+        </li>
       </ul>
 
       <h2>2. Ask us to delete it</h2>
@@ -228,7 +232,7 @@ export function Studio() {
     >
       <h2>What it does</h2>
       <p>
-        Our team makes your videos, you approve them, and MOOWO Studio posts them to the Instagram, TikTok and YouTube
+        Our team makes your videos, you approve them, and MOOWO Studio posts them to the Instagram, TikTok, YouTube and X
         accounts you connect, at the time we agreed.
       </p>
 
