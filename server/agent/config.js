@@ -87,6 +87,8 @@ export function loadConfig(env = process.env) {
     tiktokClientSecret: env.TIKTOK_CLIENT_SECRET || "",
     googleClientId: env.GOOGLE_CLIENT_ID || "",
     googleClientSecret: env.GOOGLE_CLIENT_SECRET || "",
+    xClientId: env.X_CLIENT_ID || "",
+    xClientSecret: env.X_CLIENT_SECRET || "",
 
     // Client review links (see docs/CLIENT-REVIEW.md). Videos, links and notes live in a private R2 bucket.
     r2AccountId: (env.R2_ACCOUNT_ID || "").trim(),

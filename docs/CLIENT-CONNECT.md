@@ -1,6 +1,6 @@
 # Client connect links
 
-MOOWO Studio sends a client one link. The client opens it on their phone, signs in to Instagram, TikTok and/or YouTube on each platform's own page, and MOOWO Studio can then post their approved videos.
+MOOWO Studio sends a client one link. The client opens it on their phone, signs in to Instagram, TikTok, YouTube and/or X on each platform's own page, and MOOWO Studio can then post their approved videos.
 
 ```
 MOOWO Studio ──POST /connect/links──▶ server ──▶ { state, url }
@@ -40,6 +40,7 @@ Set these on the host, next to the existing ones in `server/.env.example`. None 
 | `META_LOGIN_CONFIG_ID` | The ID of the app's Facebook Login for Business configuration (user access token; `instagram_basic`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`). |
 | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` | TikTok app's client key and secret. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client (type "Web application"). |
+| `X_CLIENT_ID`, `X_CLIENT_SECRET` | X app's OAuth 2.0 client ID and secret (type "Web App"). Not the API key and secret. |
 
 A platform without its credentials sends clients back to the page with "We can't connect … just yet". `GET /healthz` shows `connect: true` once the key and public URL are set.
 
@@ -52,12 +53,14 @@ With today's server (`PUBLIC_BASE_URL=https://moowo-mia.onrender.com`):
 | Instagram | Meta for Developers → your app → Instagram → API setup with Unified login → **Redirect URL** (also listed under Facebook Login for Business → Settings) | `https://moowo-mia.onrender.com/connect/instagram/callback` |
 | TikTok | TikTok for Developers → your app → Login Kit → **Web** → Redirect URI | `https://moowo-mia.onrender.com/connect/tiktok/callback` |
 | YouTube | Google Cloud console → APIs & Services → Credentials → your OAuth client (Web application) → **Authorized redirect URIs** | `https://moowo-mia.onrender.com/connect/youtube/callback` |
+| X | X developer console → your app → User authentication settings → **Callback URI** | `https://moowo-mia.onrender.com/connect/x/callback` |
 
 Scopes the server asks for:
 
 - **Instagram** (Facebook Login for Business): the permissions come from the login configuration. The client needs a business or creator account **linked to a Facebook Page**. One sign-in can connect several accounts. Facebook can leave Pages held in a business portfolio out of `/me/accounts`, so the server also reads the Pages and Instagram accounts named in the token's grant (`debug_token`). Until App Review grants Advanced Access, only people with a role on the app can connect.
 - **TikTok**: `user.info.basic`, `video.publish`, `video.upload` (add the Login Kit and Content Posting API products). Until the app passes TikTok's audit, only test users can connect and posts are private. `user.info.basic` doesn't include the @handle, so the display name is stored as the username (add `user.info.profile` later if the handle is needed).
 - **YouTube**: `youtube.upload`, `youtube.readonly`, with `access_type=offline` and `prompt=consent` so a refresh token always comes back. Enable YouTube Data API v3. While the consent screen is in **Testing**, only listed test users can connect and **refresh tokens expire after 7 days**. Publish and verify the app for lasting connections. Uploads from an unaudited API project are private.
+- **X**: `tweet.read`, `tweet.write`, `users.read`, `media`, `offline.access`, with PKCE. The app needs "Read and write" permission. X charges the developer account per post.
 
 If someone unticks a posting permission on a consent screen, the connection is refused and the page asks them to try again with every permission switched on.
 
@@ -83,7 +86,7 @@ Answers `201`:
 }
 ```
 
-`clientName` is 1–80 characters. `platforms` lists one or more of `instagram`, `tiktok` and `youtube`. Anything else gets `400`.
+`clientName` is 1–80 characters. `platforms` lists one or more of `instagram`, `tiktok`, `youtube` and `x`. Anything else gets `400`.
 
 ### Collect tokens: `GET /connect/links/<state>`
 
@@ -113,11 +116,11 @@ Answers `201`:
 - `accounts` holds only accounts **not collected before**. Their tokens are deleted from the server as they're returned, so save them first. Ask again later to pick up platforms in `waitingFor`, or extra Instagram accounts.
 - Several Instagram (and YouTube) accounts can be connected through one link. Reconnecting the same account replaces its tokens.
 - `404` means the link doesn't exist or expired.
-- Token details: Instagram accounts come with the client's long-lived Facebook user token (about 60 days). Studio posts with it on `graph.facebook.com`. It can't be renewed without the client: send a new link when it runs out. TikTok's access token lasts 24 hours with a 365-day refresh token. Google's access token lasts 1 hour with a refresh token. `accountID` is the Instagram professional account id, the TikTok `open_id` and the YouTube channel id.
+- Token details: Instagram accounts come with the client's long-lived Facebook user token (about 60 days). Studio posts with it on `graph.facebook.com`. It can't be renewed without the client: send a new link when it runs out. TikTok's access token lasts 24 hours with a 365-day refresh token. Google's access token lasts 1 hour with a refresh token. X's lasts 2 hours with a refresh token. `accountID` is the Instagram professional account id, the TikTok `open_id`, the YouTube channel id and the X user id.
 
-### Renew a TikTok or YouTube sign-in: `POST /connect/refresh`
+### Renew a TikTok, YouTube or X sign-in: `POST /connect/refresh`
 
-TikTok and Google tokens were issued to this server's apps, so only this server's secrets can refresh them. Studio
+TikTok, Google and X tokens were issued to this server's apps, so only this server's secrets can refresh them. Studio
 sends the refresh token it holds; nothing is stored here.
 
 ```json
@@ -125,7 +128,7 @@ sends the refresh token it holds; nothing is stored here.
 ```
 
 Answers `200` with `{ platform, accessToken, refreshToken, accessTokenExpiresAt, refreshTokenExpiresAt }`.
-`refreshToken` is the new one when the platform rotated it (TikTok can), or `null`: keep the one you have (Google).
+`refreshToken` is the new one when the platform rotated it (TikTok and X can), or `null`: keep the one you have (Google).
 `410 {"error":"expired"}` means the sign-in was revoked or expired and the client has to connect again (Google refresh
 tokens last 7 days while the consent screen is in Testing). `502` is any other failure, `503` a platform without its
 credentials, `400` a bad request. Instagram isn't accepted here: Instagram sign-ins can't be renewed here.
