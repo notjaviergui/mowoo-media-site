@@ -23,6 +23,7 @@ export const routes = [
   "pages/clients-portal",
   "privacy",
   "data-deletion",
+  "studio",
   "terms",
   "sms-consent",
   "connect",

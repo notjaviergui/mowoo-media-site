@@ -38,6 +38,7 @@ export default function Layout({ children }) {
       "/pages/clients-portal": "Client support",
       "/privacy": "Privacy policy",
       "/data-deletion": "Delete your data",
+      "/studio": "MOOWO Studio",
       "/terms": "SMS terms",
       "/sms-consent": "SMS consent",
       "/connect": "Connect your accounts",

@@ -217,6 +217,48 @@ export function DataDeletion() {
   );
 }
 
+// The app's public home page: Google's sign-in review needs one that says what the app does with account access.
+export function Studio() {
+  return (
+    <LegalPage
+      eyebrow="MOOWO Studio"
+      updated="December 30, 2026"
+      title="Approved videos, posted for you."
+      intro="MOOWO Studio is the app Moowo Media uses to plan, review and publish our clients’ videos to their own social accounts."
+    >
+      <h2>What it does</h2>
+      <p>
+        Our team makes your videos, you approve them, and MOOWO Studio posts them to the Instagram, TikTok and YouTube
+        accounts you connect, at the time we agreed.
+      </p>
+
+      <h2>Connecting your account</h2>
+      <p>
+        We send you a private link. You sign in on the platform’s own page, so we never see your password, and you choose
+        whether to allow access.
+      </p>
+
+      <h2>What we do with YouTube access</h2>
+      <ul>
+        <li>
+          <strong>See your YouTube account:</strong> we read your channel’s name and ID, to show which channel is
+          connected and make sure videos go to the right one.
+        </li>
+        <li>
+          <strong>Manage your YouTube videos:</strong> we use this only to upload the videos you’ve approved, with their
+          titles, descriptions, visibility and publish time. We don’t edit or delete your existing videos.
+        </li>
+      </ul>
+
+      <h2>Your information</h2>
+      <p>
+        Our <Link to="/privacy">privacy policy</Link> says what we keep and why. You can remove our access and{" "}
+        <Link to="/data-deletion">delete your data</Link> at any time. Questions: <Mail />.
+      </p>
+    </LegalPage>
+  );
+}
+
 export function SmsTerms() {
   return (
     <LegalPage
